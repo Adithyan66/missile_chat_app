@@ -58,20 +58,53 @@ export const unpinMessage = async (messageId, authToken, userId) => {
 // Get pinned messages for a room
 export const getPinnedMessages = async (roomId, authToken, userId, count = 50, offset = 0) => {
   try {
-    const response = await api.get(`/chat.getPinnedMessages?roomId=${roomId}&count=${count}&offset=${offset}`, {
-      headers: getAuthHeaders(authToken, userId),
-    });
+    console.log('Fetching pinned messages for room:', roomId);
+    
+    // Try the chat.getPinnedMessages endpoint first
+    let response;
+    try {
+      console.log('Trying chat.getPinnedMessages endpoint...');
+      response = await api.get(`/chat.getPinnedMessages?roomId=${roomId}&count=${count}&offset=${offset}`, {
+        headers: getAuthHeaders(authToken, userId),
+      });
+      console.log('chat.getPinnedMessages response:', response.data);
+    } catch (chatError) {
+      console.log('chat.getPinnedMessages failed, trying rooms.getPinnedMessages...');
+      console.log('Chat error:', chatError.response?.data);
+      
+      // Fallback to rooms.getPinnedMessages
+      response = await api.get(`/rooms.getPinnedMessages?roomId=${roomId}&count=${count}&offset=${offset}`, {
+        headers: getAuthHeaders(authToken, userId),
+      });
+      console.log('rooms.getPinnedMessages response:', response.data);
+    }
+    
+    console.log('Final API response:', response.data);
+    console.log('Response status:', response.status);
+    
+    // Handle different response structures
+    const messages = response.data.messages || response.data.pinned || [];
+    const responseCount = response.data.count || response.data.total || messages.length;
+    const total = response.data.total || messages.length;
+    
+    console.log('Parsed messages:', messages);
+    console.log('Parsed count:', responseCount);
+    console.log('Parsed total:', total);
     
     return {
       success: true,
-      messages: response.data.messages || [],
-      count: response.data.count || 0,
-      total: response.data.total || 0,
+      messages: messages,
+      count: responseCount,
+      total: total,
     };
   } catch (error) {
+    console.error('Error fetching pinned messages:', error);
+    console.error('Error response:', error.response?.data);
+    console.error('Error status:', error.response?.status);
+    
     return {
       success: false,
-      error: error.response?.data?.error || 'Failed to get pinned messages',
+      error: error.response?.data?.error || error.response?.data?.message || 'Failed to get pinned messages',
     };
   }
 };
@@ -79,18 +112,42 @@ export const getPinnedMessages = async (roomId, authToken, userId, count = 50, o
 // Get pinned messages count for a room
 export const getPinnedMessagesCount = async (roomId, authToken, userId) => {
   try {
-    const response = await api.get(`/chat.getPinnedMessages?roomId=${roomId}&count=1&offset=0`, {
-      headers: getAuthHeaders(authToken, userId),
-    });
+    console.log('Fetching pinned messages count for room:', roomId);
+    
+    // Try the chat.getPinnedMessages endpoint first
+    let response;
+    try {
+      console.log('Trying chat.getPinnedMessages endpoint for count...');
+      response = await api.get(`/chat.getPinnedMessages?roomId=${roomId}&count=1&offset=0`, {
+        headers: getAuthHeaders(authToken, userId),
+      });
+      console.log('chat.getPinnedMessages count response:', response.data);
+    } catch (chatError) {
+      console.log('chat.getPinnedMessages failed for count, trying rooms.getPinnedMessages...');
+      console.log('Chat count error:', chatError.response?.data);
+      
+      // Fallback to rooms.getPinnedMessages
+      response = await api.get(`/rooms.getPinnedMessages?roomId=${roomId}&count=1&offset=0`, {
+        headers: getAuthHeaders(authToken, userId),
+      });
+      console.log('rooms.getPinnedMessages count response:', response.data);
+    }
+    
+    console.log('Final count API response:', response.data);
+    
+    const count = response.data.total || response.data.count || 0;
     
     return {
       success: true,
-      count: response.data.total || 0,
+      count: count,
     };
   } catch (error) {
+    console.error('Error fetching pinned messages count:', error);
+    console.error('Error response:', error.response?.data);
+    
     return {
       success: false,
-      error: error.response?.data?.error || 'Failed to get pinned messages count',
+      error: error.response?.data?.error || error.response?.data?.message || 'Failed to get pinned messages count',
     };
   }
 };

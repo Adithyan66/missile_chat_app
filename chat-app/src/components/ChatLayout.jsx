@@ -126,6 +126,14 @@ const UserChat = () => {
 
   const handlePinnedClick = () => {
     console.log('handlePinnedClick called, dispatching setShowPinnedView(true)');
+    console.log('Current room:', currentRoom);
+    
+    // Ensure we have a current room to show pinned messages for
+    if (currentRoom && currentRoom._id) {
+      console.log('Setting current room ID for pinned messages:', currentRoom._id);
+      dispatch(setCurrentRoomId(currentRoom._id));
+    }
+    
     dispatch(setShowPinnedView(true));
   };
 

@@ -284,9 +284,17 @@ const HomePage = () => {
 
   const handlePinnedClick = () => {
     console.log('handlePinnedClick called, showing pinned messages');
+    console.log('Current center section data:', centerSection.data);
+    
+    // Ensure we have a current room to show pinned messages for
+    if (centerSection.data && centerSection.data._id) {
+      console.log('Setting current room ID for pinned messages:', centerSection.data._id);
+      dispatch(setCurrentRoomId(centerSection.data._id));
+    }
+    
     setCenterSection({
       type: 'pinned',
-      data: null,
+      data: centerSection.data, // Keep the current room data
       messages: []
     });
   };

@@ -37,9 +37,15 @@ const PinnedMessagesView = ({ onBack, onRoomSelect }) => {
 
   // Load pinned messages when component mounts or when showPinnedView becomes true
   useEffect(() => {
+    console.log('PinnedMessagesView useEffect triggered:', { currentRoomId, showPinnedView });
     if (currentRoomId && showPinnedView) {
       console.log('Loading pinned messages for room:', currentRoomId);
       loadPinnedMessages(currentRoomId);
+    } else {
+      console.log('Not loading pinned messages - missing requirements:', { 
+        currentRoomId: !!currentRoomId, 
+        showPinnedView 
+      });
     }
   }, [showPinnedView, currentRoomId]);
 
@@ -71,18 +77,26 @@ const PinnedMessagesView = ({ onBack, onRoomSelect }) => {
 
     try {
       console.log('Fetching pinned messages for room:', roomId);
+      console.log('Auth token present:', !!authToken);
+      console.log('User ID:', userId);
+      
       const result = await getPinnedMessages(roomId, authToken, userId);
       console.log('Pinned messages result:', result);
+      
       if (result.success) {
+        console.log('Successfully fetched pinned messages:', result.messages);
         dispatch(setPinnedMessages({ roomId, messages: result.messages }));
+        
         // Load room info for each unique room in pinned messages
         const uniqueRoomIds = [...new Set(result.messages.map(msg => msg.rid))];
+        console.log('Unique room IDs in pinned messages:', uniqueRoomIds);
         uniqueRoomIds.forEach(rid => {
           if (!roomInfo[rid]) {
             loadRoomInfo(rid);
           }
         });
       } else {
+        console.error('Failed to fetch pinned messages:', result.error);
         dispatch(setError(result.error));
       }
     } catch (err) {
@@ -185,9 +199,9 @@ const PinnedMessagesView = ({ onBack, onRoomSelect }) => {
 
   if (loading) {
     return (
-      <div className="flex flex-col h-full bg-gray-50">
+      <div className="flex flex-col h-full">
         <div className="flex items-center justify-between p-4 bg-white border-b border-gray-200">
-          <button
+          {/* <button
             onClick={handleBack}
             className="flex items-center gap-2 text-gray-600 hover:text-gray-800 transition-colors"
           >
@@ -195,7 +209,7 @@ const PinnedMessagesView = ({ onBack, onRoomSelect }) => {
               <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15 19l-7-7 7-7" />
             </svg>
             Back to Chat
-          </button>
+          </button> */}
           <h2 className="text-lg font-semibold text-gray-800">Pinned Messages</h2>
           <div></div>
         </div>
@@ -209,9 +223,9 @@ const PinnedMessagesView = ({ onBack, onRoomSelect }) => {
 
   if (error) {
     return (
-      <div className="flex flex-col h-full bg-gray-50">
+      <div className="flex flex-col h-full ">
         <div className="flex items-center justify-between p-4 bg-white border-b border-gray-200">
-          <button
+          {/* <button
             onClick={handleBack}
             className="flex items-center gap-2 text-gray-600 hover:text-gray-800 transition-colors"
           >
@@ -219,7 +233,7 @@ const PinnedMessagesView = ({ onBack, onRoomSelect }) => {
               <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15 19l-7-7 7-7" />
             </svg>
             Back to Chat
-          </button>
+          </button> */}
           <h2 className="text-lg font-semibold text-gray-800">Pinned Messages</h2>
           <div></div>
         </div>
@@ -238,9 +252,9 @@ const PinnedMessagesView = ({ onBack, onRoomSelect }) => {
   }
 
   return (
-    <div className="flex flex-col h-full bg-gray-50">
+    <div className="flex flex-col h-full ">
       <div className="flex items-center justify-between p-4 bg-white border-b border-gray-200">
-        <button
+        {/* <button
           onClick={handleBack}
           className="flex items-center gap-2 text-gray-600 hover:text-gray-800 transition-colors"
         >
@@ -248,7 +262,7 @@ const PinnedMessagesView = ({ onBack, onRoomSelect }) => {
             <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15 19l-7-7 7-7" />
           </svg>
           Back to Chat
-        </button>
+        </button> */}
         <h2 className="text-lg font-semibold text-gray-800">Pinned Messages</h2>
         <div className="text-sm text-gray-500">
           {currentMessages.length} pinned
