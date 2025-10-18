@@ -16,17 +16,30 @@ const getAuthHeaders = (authToken, userId) => ({
 // Pin a message
 export const pinMessage = async (messageId, authToken, userId) => {
   try {
+    console.log('pinMessage called with:', { messageId, authToken: !!authToken, userId });
+    
+    if (!messageId) {
+      console.error('messageId is required for pinMessage');
+      return {
+        success: false,
+        error: 'Message ID is required',
+      };
+    }
+    
     const response = await api.post('/chat.pinMessage', {
       messageId: messageId,
     }, {
       headers: getAuthHeaders(authToken, userId),
     });
     
+    console.log('pinMessage response:', response.data);
+    
     return {
       success: true,
       data: response.data,
     };
   } catch (error) {
+    console.error('pinMessage error:', error.response?.data || error.message);
     return {
       success: false,
       error: error.response?.data?.error || 'Failed to pin message',
@@ -37,17 +50,30 @@ export const pinMessage = async (messageId, authToken, userId) => {
 // Unpin a message
 export const unpinMessage = async (messageId, authToken, userId) => {
   try {
+    console.log('unpinMessage called with:', { messageId, authToken: !!authToken, userId });
+    
+    if (!messageId) {
+      console.error('messageId is required for unpinMessage');
+      return {
+        success: false,
+        error: 'Message ID is required',
+      };
+    }
+    
     const response = await api.post('/chat.unPinMessage', {
       messageId: messageId,
     }, {
       headers: getAuthHeaders(authToken, userId),
     });
     
+    console.log('unpinMessage response:', response.data);
+    
     return {
       success: true,
       data: response.data,
     };
   } catch (error) {
+    console.error('unpinMessage error:', error.response?.data || error.message);
     return {
       success: false,
       error: error.response?.data?.error || 'Failed to unpin message',

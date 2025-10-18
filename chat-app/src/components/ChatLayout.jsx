@@ -225,6 +225,7 @@ const UserChat = () => {
                 messages={messages} 
                 currentUserId={userId}
                 onPinToggle={handlePinToggle}
+                roomType={currentRoom?.t === 'd' ? 'user' : currentRoom?.t === 'c' ? 'channel' : 'room'}
               />
               
               <MessageInput 

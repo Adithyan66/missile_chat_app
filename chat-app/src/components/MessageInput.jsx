@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { useSelector } from 'react-redux';
-import { selectAuthToken, selectUserId } from '../store/authSlice';
+import { selectAuthToken, selectUserId, selectUser } from '../store/authSlice';
 import { sendMessage } from '../services/rocketchat';
 
 const MessageInput = ({ roomId, onNewMessage }) => {
@@ -9,6 +9,7 @@ const MessageInput = ({ roomId, onNewMessage }) => {
   const [error, setError] = useState('');
   const authToken = useSelector(selectAuthToken);
   const userId = useSelector(selectUserId);
+  const user = useSelector(selectUser);
 
   const handleSubmit = async (e) => {
     e.preventDefault();
@@ -19,16 +20,18 @@ const MessageInput = ({ roomId, onNewMessage }) => {
     setError('');
 
     try {
-      const result = await sendMessage(roomId, message.trim(), authToken, userId);
+      const result = await sendMessage(roomId, message.trim(), authToken, userId, user);
       
       if (result.success) {
         // Add the message to the local state immediately for better UX
+        console.log('Adding message to local state:', result.message);
         onNewMessage(result.message);
         setMessage('');
       } else {
         setError(result.error || 'Failed to send message');
       }
     } catch (err) {
+      console.error('Error sending message:', err);
       setError('An unexpected error occurred');
     } finally {
       setSending(false);

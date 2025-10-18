@@ -4,21 +4,32 @@ import { selectAuthToken, selectUserId } from '../store/authSlice';
 import { addPinnedMessage, removePinnedMessage, setError } from '../store/pinnedSlice';
 import { pinMessage, unpinMessage } from '../services/pinnedMessages';
 
-const Message = ({ message, isOwn, onPinToggle }) => {
+const Message = ({ message, isOwn, onPinToggle, roomType }) => {
   const dispatch = useDispatch();
   const authToken = useSelector(selectAuthToken);
   const userId = useSelector(selectUserId);
   const [isHovered, setIsHovered] = useState(false);
   const [isPinning, setIsPinning] = useState(false);
 
+  // Check if pinning is allowed for this room type
+  const isPinningAllowed = () => {
+    // Don't allow pinning in direct messages (roomType === 'user')
+    return roomType !== 'user';
+  };
+
   const handlePinToggle = async (e) => {
     e.stopPropagation();
     if (isPinning || !authToken || !userId) return;
+
+    console.log('handlePinToggle called with message:', message);
+    console.log('Message ID:', message._id);
+    console.log('Message pinned status:', message.pinned);
 
     setIsPinning(true);
     try {
       if (message.pinned) {
         // Unpin message
+        console.log('Unpinning message:', message._id);
         const result = await unpinMessage(message._id, authToken, userId);
         if (result.success) {
           dispatch(removePinnedMessage({ roomId: message.rid, messageId: message._id }));
@@ -28,6 +39,7 @@ const Message = ({ message, isOwn, onPinToggle }) => {
         }
       } else {
         // Pin message
+        console.log('Pinning message:', message._id);
         const result = await pinMessage(message._id, authToken, userId);
         if (result.success) {
           dispatch(addPinnedMessage({ roomId: message.rid, message: { ...message, pinned: true, pinnedAt: new Date().toISOString(), pinnedBy: { _id: userId, username: 'You' } } }));
@@ -37,6 +49,7 @@ const Message = ({ message, isOwn, onPinToggle }) => {
         }
       }
     } catch (error) {
+      console.error('Error in handlePinToggle:', error);
       dispatch(setError('Failed to toggle pin status'));
     } finally {
       setIsPinning(false);
@@ -84,7 +97,7 @@ const Message = ({ message, isOwn, onPinToggle }) => {
       onMouseLeave={() => setIsHovered(false)}
     >
       <div className={`max-w-[70%] px-4 py-3 rounded-2xl relative break-words ${
-        message.pinned 
+        message.pinned && isPinningAllowed()
           ? 'bg-yellow-50 border-2 border-yellow-300 text-gray-800 shadow-md' 
           : isOwn 
             ? 'bg-gradient-to-br from-indigo-500 to-purple-600 text-white rounded-br-md' 
@@ -93,21 +106,21 @@ const Message = ({ message, isOwn, onPinToggle }) => {
         <div className="flex justify-between items-center mb-1">
           <div className="flex items-center gap-2">
             <span className={`font-semibold text-xs ${
-              message.pinned ? 'text-yellow-700' : isOwn ? 'text-white/90' : 'text-indigo-500'
+              message.pinned && isPinningAllowed() ? 'text-yellow-700' : isOwn ? 'text-white/90' : 'text-indigo-500'
             }`}>
-              {message.u?.name || message.u?.username || 'Unknown User'}
+              {message.u?.name || message.u?.username || (isOwn ? 'You' : 'User')}
             </span>
-            {message.pinned && (
+            {message.pinned && isPinningAllowed() && (
               <span className="bg-yellow-500 text-white text-xs px-2 py-0.5 rounded-full font-medium">
                 Pinned
               </span>
             )}
           </div>
           <div className="flex items-center gap-2">
-            <span className={`text-xs ${message.pinned ? 'text-yellow-600' : 'opacity-70'}`}>
+            <span className={`text-xs ${message.pinned && isPinningAllowed() ? 'text-yellow-600' : 'opacity-70'}`}>
               {formatTime(message.ts)}
             </span>
-            {(isHovered || message.pinned) && (
+            {(isHovered || message.pinned) && isPinningAllowed() && (
               <button
                 onClick={handlePinToggle}
                 disabled={isPinning}

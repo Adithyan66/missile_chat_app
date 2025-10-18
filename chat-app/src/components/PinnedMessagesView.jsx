@@ -13,7 +13,7 @@ import {
 } from '../store/pinnedSlice';
 import { selectAuthToken, selectUserId } from '../store/authSlice';
 import { getPinnedMessages } from '../services/pinnedMessages';
-import { getRoomById } from '../services/rocketchat';
+import { getRoomById, getAllRoomTypesForPinned } from '../services/rocketchat';
 import Message from './Message';
 
 const PinnedMessagesView = ({ onBack, onRoomSelect }) => {
@@ -27,27 +27,22 @@ const PinnedMessagesView = ({ onBack, onRoomSelect }) => {
   const showPinnedView = useSelector(selectShowPinnedView);
   const [selectedRoomId, setSelectedRoomId] = useState(null);
   const [roomInfo, setRoomInfo] = useState({});
+  const [allPinnedMessages, setAllPinnedMessages] = useState([]);
 
+  // Load pinned messages from ALL rooms when component mounts or when showPinnedView becomes true
   useEffect(() => {
-    if (currentRoomId) {
-      setSelectedRoomId(currentRoomId);
-      loadPinnedMessages(currentRoomId);
-    }
-  }, [currentRoomId]);
-
-  // Load pinned messages when component mounts or when showPinnedView becomes true
-  useEffect(() => {
-    console.log('PinnedMessagesView useEffect triggered:', { currentRoomId, showPinnedView });
-    if (currentRoomId && showPinnedView) {
-      console.log('Loading pinned messages for room:', currentRoomId);
-      loadPinnedMessages(currentRoomId);
+    console.log('PinnedMessagesView useEffect triggered:', { showPinnedView });
+    if (showPinnedView && authToken && userId) {
+      console.log('Loading pinned messages from all rooms');
+      loadAllPinnedMessages();
     } else {
       console.log('Not loading pinned messages - missing requirements:', { 
-        currentRoomId: !!currentRoomId, 
-        showPinnedView 
+        showPinnedView,
+        authToken: !!authToken,
+        userId: !!userId
       });
     }
-  }, [showPinnedView, currentRoomId]);
+  }, [showPinnedView, authToken, userId]);
 
   const loadRoomInfo = async (roomId) => {
     if (!authToken || !userId || !roomId) return;
@@ -62,6 +57,74 @@ const PinnedMessagesView = ({ onBack, onRoomSelect }) => {
       }
     } catch (err) {
       console.error('Failed to load room info:', err);
+    }
+  };
+
+  const loadAllPinnedMessages = async () => {
+    console.log('loadAllPinnedMessages called');
+    if (!authToken || !userId) {
+      console.log('Missing required data for loadAllPinnedMessages');
+      return;
+    }
+
+    dispatch(setLoading(true));
+    dispatch(setError(null));
+
+    try {
+      console.log('Fetching all room types for pinned messages...');
+      
+      // Use the independent function to get all room types
+      const roomsResult = await getAllRoomTypesForPinned(authToken, userId);
+      if (!roomsResult.success) {
+        throw new Error(roomsResult.error || 'Failed to get all room types');
+      }
+
+      const rooms = roomsResult.rooms || [];
+      console.log('Found all room types:', rooms.length);
+
+      // Load room info for all rooms
+      const roomInfoMap = {};
+      rooms.forEach(room => {
+        roomInfoMap[room._id] = room;
+      });
+      setRoomInfo(roomInfoMap);
+
+      // Fetch pinned messages from each room
+      const allPinned = [];
+      const roomPromises = rooms.map(async (room) => {
+        try {
+          console.log(`Fetching pinned messages for room: ${room.name} (${room._id})`);
+          const result = await getPinnedMessages(room._id, authToken, userId);
+          if (result.success && result.messages && result.messages.length > 0) {
+            console.log(`Found ${result.messages.length} pinned messages in room ${room.name}`);
+            return result.messages.map(msg => ({
+              ...msg,
+              roomInfo: room // Add room info to each message
+            }));
+          }
+          return [];
+        } catch (err) {
+          console.error(`Error fetching pinned messages for room ${room.name}:`, err);
+          return [];
+        }
+      });
+
+      const roomResults = await Promise.all(roomPromises);
+      roomResults.forEach(messages => {
+        allPinned.push(...messages);
+      });
+
+      // Sort by pinned date (most recent first)
+      allPinned.sort((a, b) => new Date(b.pinnedAt || b.ts) - new Date(a.pinnedAt || a.ts));
+
+      console.log('Total pinned messages found:', allPinned.length);
+      setAllPinnedMessages(allPinned);
+
+    } catch (err) {
+      console.error('Error loading all pinned messages:', err);
+      dispatch(setError('Failed to load pinned messages'));
+    } finally {
+      dispatch(setLoading(false));
     }
   };
 
@@ -157,8 +220,8 @@ const PinnedMessagesView = ({ onBack, onRoomSelect }) => {
   };
 
   const getCurrentRoomMessages = () => {
-    if (!selectedRoomId) return [];
-    return pinnedMessages[selectedRoomId] || [];
+    // Return all pinned messages from all rooms
+    return allPinnedMessages;
   };
 
   const formatTime = (timestamp) => {
@@ -265,7 +328,7 @@ const PinnedMessagesView = ({ onBack, onRoomSelect }) => {
         </button> */}
         <h2 className="text-lg font-semibold text-gray-800">Pinned Messages</h2>
         <div className="text-sm text-gray-500">
-          {currentMessages.length} pinned
+          {allPinnedMessages.length} pinned
         </div>
       </div>
       
@@ -311,14 +374,14 @@ const PinnedMessagesView = ({ onBack, onRoomSelect }) => {
                     >
                       <div className="flex items-center gap-2 mb-1">
                         <div className="w-6 h-6 rounded-md bg-indigo-500 text-white flex items-center justify-center font-semibold text-xs flex-shrink-0">
-                          {getRoomTypeIcon(roomInfo[message.rid]?.t)}
+                          {getRoomTypeIcon(message.roomInfo?.t || roomInfo[message.rid]?.t)}
                         </div>
                         <div className="flex-1 min-w-0">
                           <div className="text-sm font-medium text-gray-800 whitespace-nowrap overflow-hidden text-ellipsis">
-                            {roomInfo[message.rid]?.name || roomInfo[message.rid]?.fname || 'Loading...'}
+                            {message.roomInfo?.name || message.roomInfo?.fname || roomInfo[message.rid]?.name || roomInfo[message.rid]?.fname || 'Loading...'}
                           </div>
                           <div className="text-xs text-gray-500">
-                            {getRoomTypeName(roomInfo[message.rid]?.t)}
+                            {getRoomTypeName(message.roomInfo?.t || roomInfo[message.rid]?.t)}
                           </div>
                         </div>
                         <div className="text-xs text-gray-400">
@@ -336,7 +399,7 @@ const PinnedMessagesView = ({ onBack, onRoomSelect }) => {
                     
                     {/* Message */}
                     <div onClick={() => handleRoomSelect(message.rid)} className="cursor-pointer">
-                      <Message message={message} isOwn={isOwn} />
+                      <Message message={message} isOwn={isOwn} roomType="room" />
                     </div>
                   </div>
                 </div>

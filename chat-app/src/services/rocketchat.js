@@ -61,20 +61,59 @@ export const getUserInfo = async (authToken, userId) => {
   }
 };
 
-// Get rooms/channels
+// Get private groups only
 export const getRooms = async (authToken, userId) => {
   try {
-    const response = await api.get('/rooms.get', {
+    const response = await api.get('/groups.list', {
       headers: getAuthHeaders(authToken, userId),
     });
     return {
       success: true,
-      rooms: response.data.update || [],
+      rooms: response.data.groups || [],
     };
   } catch (error) {
     return {
       success: false,
-      error: error.response?.data?.error || 'Failed to get rooms',
+      error: error.response?.data?.error || 'Failed to get private groups',
+    };
+  }
+};
+
+// Get all room types for pinned messages (independent function)
+export const getAllRoomTypesForPinned = async (authToken, userId) => {
+  try {
+    console.log('Fetching all room types for pinned messages...');
+    
+    // Fetch all room types in parallel
+    const [channelsResult, groupsResult, imsResult] = await Promise.all([
+      api.get('/channels.list', { headers: getAuthHeaders(authToken, userId) }),
+      api.get('/groups.list', { headers: getAuthHeaders(authToken, userId) }),
+      api.get('/im.list', { headers: getAuthHeaders(authToken, userId) })
+    ]);
+    
+    // Combine all room types
+    const allRooms = [
+      ...(channelsResult.data.channels || []),
+      ...(groupsResult.data.groups || []),
+      ...(imsResult.data.ims || [])
+    ];
+    
+    console.log('Found all room types:', {
+      channels: channelsResult.data.channels?.length || 0,
+      groups: groupsResult.data.groups?.length || 0,
+      ims: imsResult.data.ims?.length || 0,
+      total: allRooms.length
+    });
+    
+    return {
+      success: true,
+      rooms: allRooms,
+    };
+  } catch (error) {
+    console.error('Error fetching all room types for pinned messages:', error);
+    return {
+      success: false,
+      error: error.response?.data?.error || 'Failed to get all room types for pinned messages',
     };
   }
 };
@@ -116,8 +155,10 @@ export const getDMMessages = async (roomId, authToken, userId, count = 50) => {
 };
 
 // Send a message
-export const sendMessage = async (roomId, message, authToken, userId) => {
+export const sendMessage = async (roomId, message, authToken, userId, userInfo = null) => {
   try {
+    console.log('sendMessage called with:', { roomId, message: message.substring(0, 50) + '...' });
+    
     const response = await api.post('/chat.sendMessage', {
       message: {
         rid: roomId,
@@ -126,11 +167,61 @@ export const sendMessage = async (roomId, message, authToken, userId) => {
     }, {
       headers: getAuthHeaders(authToken, userId),
     });
+    
+    console.log('sendMessage API response:', response.data);
+    
+    // The API response might be nested, let's check the structure
+    let messageData = response.data;
+    
+    // If response.data has a 'message' property, use that
+    if (response.data.message) {
+      messageData = response.data.message;
+    }
+    
+    // Ensure we have a proper message object
+    if (!messageData._id) {
+      console.error('Invalid message data from API:', response.data);
+      throw new Error('Invalid message response from server');
+    }
+    
+    // Use the actual message data from the server response
+    const formattedMessage = {
+      ...messageData,
+      rid: roomId,
+      msg: message,
+      ts: messageData.ts || new Date().toISOString(),
+      u: messageData.u || {
+        _id: userId,
+        username: userInfo?.username || 'You',
+        name: userInfo?.name || userInfo?.username || 'You'
+      },
+      _updatedAt: messageData._updatedAt || new Date().toISOString(),
+      urls: messageData.urls || [],
+      mentions: messageData.mentions || [],
+      channels: messageData.channels || [],
+      md: messageData.md || [
+        {
+          type: "PARAGRAPH",
+          value: [
+            {
+              type: "PLAIN_TEXT",
+              value: message
+            }
+          ]
+        }
+      ],
+      // Add a flag to indicate this is a fresh message from server
+      _isFresh: true
+    };
+    
+    console.log('Formatted message:', formattedMessage);
+    
     return {
       success: true,
-      message: response.data,
+      message: formattedMessage,
     };
   } catch (error) {
+    console.error('sendMessage error:', error.response?.data || error.message);
     return {
       success: false,
       error: error.response?.data?.error || 'Failed to send message',

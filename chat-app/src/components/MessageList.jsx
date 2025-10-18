@@ -1,7 +1,7 @@
 import React, { useEffect, useRef } from 'react';
 import Message from './Message';
 
-const MessageList = ({ messages, currentUserId, onPinToggle }) => {
+const MessageList = ({ messages, currentUserId, onPinToggle, roomType }) => {
   const messagesEndRef = useRef(null);
 
   const scrollToBottom = () => {
@@ -30,6 +30,7 @@ const MessageList = ({ messages, currentUserId, onPinToggle }) => {
           message={message}
           isOwn={message.u?._id === currentUserId}
           onPinToggle={onPinToggle}
+          roomType={roomType}
         />
       ))}
       <div ref={messagesEndRef} />

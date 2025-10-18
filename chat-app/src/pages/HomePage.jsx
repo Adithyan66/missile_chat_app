@@ -1,7 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { useSelector, useDispatch } from 'react-redux';
 import { selectAuthToken, selectUserId, selectUser, logoutThunk, updateUserStatus } from '../store/authSlice';
-import { setCurrentRoomId, setPinnedCount } from '../store/pinnedSlice';
+import { setCurrentRoomId, setPinnedCount, setShowPinnedView } from '../store/pinnedSlice';
 import { getRooms, getMessages, getDMMessages, setUserStatus, createDirectMessage } from '../services/rocketchat';
 import { getPinnedMessagesCount } from '../services/pinnedMessages';
 import websocketService from '../services/websocket';
@@ -56,6 +56,9 @@ const HomePage = () => {
   const [userError, setUserError] = useState('');
   const [dmRoomId, setDmRoomId] = useState(null);
   
+  // Track recently sent messages to prevent duplicates
+  const [recentlySentMessages, setRecentlySentMessages] = useState(new Set());
+  
   // Profile panel state
   const [isProfileOpen, setIsProfileOpen] = useState(false);
   const [isEditing, setIsEditing] = useState(false);
@@ -93,7 +96,7 @@ const HomePage = () => {
     };
   }, [authToken, userId]);
 
-  // Load rooms on mount
+  // Load rooms on mount (without loading messages)
   useEffect(() => {
     const loadRooms = async () => {
       if (!authToken || !userId) return;
@@ -102,27 +105,16 @@ const HomePage = () => {
         const result = await getRooms(authToken, userId);
         if (result.success) {
           setRooms(result.rooms);
+          // Don't automatically load messages - wait for user to select a room
           if (result.rooms.length > 0) {
+            // Just set the first room as selected but don't load messages yet
             const firstRoom = result.rooms[0];
             setCenterSection({
-              type: 'room',
-              data: firstRoom,
+              type: 'none', // Changed from 'room' to 'none'
+              data: null,   // Don't set data yet
               messages: []
             });
-            dispatch(setCurrentRoomId(firstRoom._id));
-            
-            // Load messages for the first room
-            try {
-              const messagesResult = await getMessages(firstRoom._id, authToken, userId);
-              if (messagesResult.success) {
-                setCenterSection(prev => ({
-                  ...prev,
-                  messages: messagesResult.messages.reverse()
-                }));
-              }
-            } catch (err) {
-              console.error('Failed to load initial room messages:', err);
-            }
+            // Don't set currentRoomId or load messages until user clicks
           }
         } else {
           setError(result.error);
@@ -156,19 +148,76 @@ const HomePage = () => {
   }, [centerSection.data, centerSection.type, authToken, userId, dispatch]);
 
   // Poll for new messages every 3 seconds for current center section
+  // Only poll when a room is actually opened (has data and messages are loaded)
   useEffect(() => {
-    if (!centerSection.data || !authToken || !userId || centerSection.type === 'pinned') return;
+    if (!centerSection.data || !authToken || !userId || centerSection.type === 'pinned' || centerSection.type === 'none') return;
 
     const pollMessages = async () => {
       try {
         const roomId = centerSection.data._id;
         const result = await getMessages(roomId, authToken, userId);
         if (result.success) {
-          const newMessages = result.messages.reverse();
-          setCenterSection(prev => ({
-            ...prev,
-            messages: newMessages
-          }));
+          const serverMessages = result.messages.reverse();
+          
+          setCenterSection(prev => {
+            // Merge server messages with existing messages intelligently
+            const existingMessageIds = new Set(prev.messages.map(msg => msg._id));
+            const existingMessageContent = new Set(prev.messages.map(msg => `${msg.msg}-${msg.ts}`));
+            
+            const newMessagesFromServer = serverMessages.filter(msg => {
+              // Check by ID first
+              if (existingMessageIds.has(msg._id)) {
+                return false;
+              }
+              // Check if this is a recently sent message (avoid duplicates from polling)
+              if (recentlySentMessages.has(msg._id)) {
+                console.log('Skipping recently sent message:', msg._id);
+                return false;
+              }
+              // Also check by content and timestamp to avoid duplicates
+              const contentKey = `${msg.msg}-${msg.ts}`;
+              if (existingMessageContent.has(contentKey)) {
+                return false;
+              }
+              // Check if this is a fresh message that should replace a pending one
+              if (msg._isFresh) {
+                console.log('Found fresh message from server:', msg._id);
+                return true;
+              }
+              return true;
+            });
+            
+            // Only update if we have genuinely new messages from server
+            if (newMessagesFromServer.length > 0) {
+              console.log('New messages from server:', newMessagesFromServer.length);
+              
+              // If we have fresh messages, remove any pending messages with similar content
+              let messagesToAdd = newMessagesFromServer;
+              if (newMessagesFromServer.some(msg => msg._isFresh)) {
+                const freshMessages = newMessagesFromServer.filter(msg => msg._isFresh);
+                const pendingMessages = prev.messages.filter(msg => !msg._isFresh);
+                
+                // Remove any pending messages that might be duplicates
+                const filteredPending = pendingMessages.filter(pendingMsg => {
+                  return !freshMessages.some(freshMsg => 
+                    freshMsg.msg === pendingMsg.msg && 
+                    Math.abs(new Date(freshMsg.ts) - new Date(pendingMsg.ts)) < 5000 // Within 5 seconds
+                  );
+                });
+                
+                messagesToAdd = [...filteredPending, ...newMessagesFromServer];
+                console.log('Replaced pending messages with fresh ones');
+              }
+              
+              return {
+                ...prev,
+                messages: messagesToAdd
+              };
+            }
+            
+            // If no new messages, keep existing state
+            return prev;
+          });
         }
       } catch (err) {
         console.error('Error polling messages:', err);
@@ -177,7 +226,7 @@ const HomePage = () => {
 
     const interval = setInterval(pollMessages, 3000);
     return () => clearInterval(interval);
-  }, [centerSection.data, centerSection.type, authToken, userId]);
+  }, [centerSection.data, centerSection.type, authToken, userId, recentlySentMessages]);
 
   const handleRoomSelect = async (room) => {
     dispatch(setCurrentRoomId(room._id));
@@ -276,10 +325,29 @@ const HomePage = () => {
   };
 
   const handleNewMessage = (message) => {
-    setCenterSection(prev => ({
-      ...prev,
-      messages: [...prev.messages, message]
-    }));
+    console.log('handleNewMessage called with:', message);
+    console.log('Message timestamp (ts):', message.ts);
+    console.log('Message ID:', message._id);
+    
+    // Track this message as recently sent
+    setRecentlySentMessages(prev => new Set([...prev, message._id]));
+    
+    // Remove from recently sent after 5 seconds
+    setTimeout(() => {
+      setRecentlySentMessages(prev => {
+        const newSet = new Set(prev);
+        newSet.delete(message._id);
+        return newSet;
+      });
+    }, 5000);
+    
+    setCenterSection(prev => {
+      console.log('Adding message to state. Current message count:', prev.messages.length);
+      return {
+        ...prev,
+        messages: [...prev.messages, message]
+      };
+    });
   };
 
   const handlePinnedClick = () => {
@@ -292,6 +360,9 @@ const HomePage = () => {
       dispatch(setCurrentRoomId(centerSection.data._id));
     }
     
+    // Set showPinnedView to true so PinnedMessagesView knows to load
+    dispatch(setShowPinnedView(true));
+    
     setCenterSection({
       type: 'pinned',
       data: centerSection.data, // Keep the current room data
@@ -300,6 +371,9 @@ const HomePage = () => {
   };
 
   const handleBackFromPinned = () => {
+    // Reset showPinnedView state
+    dispatch(setShowPinnedView(false));
+    
     setCenterSection({
       type: 'none',
       data: null,
@@ -492,6 +566,23 @@ const HomePage = () => {
       <div className="flex-1 flex flex-col">
         {centerSection.type === 'pinned' ? (
           <PinnedMessagesView onBack={handleBackFromPinned} onRoomSelect={handlePinnedMessageClick} />
+        ) : centerSection.type === 'none' ? (
+          <div className="flex-1 flex flex-col items-center justify-center text-gray-400 p-8">
+            <div className="text-center">
+              <div className="w-16 h-16 mx-auto mb-4 text-gray-600">
+                <svg fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.5} d="M8 12h.01M12 12h.01M16 12h.01M21 12c0 4.418-4.03 8-9 8a9.863 9.863 0 01-4.255-.949L3 20l1.395-3.72C3.512 15.042 3 13.574 3 12c0-4.418 4.03-8 9-8s9 3.582 9 8z" />
+                </svg>
+              </div>
+              <h3 className="text-xl font-semibold text-gray-600 mb-2">Welcome to Chat</h3>
+              <p className="text-gray-500 mb-4">Select a room or channel from the sidebar to start chatting</p>
+              <div className="text-sm text-gray-400">
+                <p>• Click on any room to view messages</p>
+                <p>• Start a direct message with a user</p>
+                <p>• View pinned messages across all rooms</p>
+              </div>
+            </div>
+          </div>
         ) : centerSection.type === 'room' ? (
           <>
             <div className="bg-gray-900 border-b border-gray-800 p-4">
@@ -504,6 +595,7 @@ const HomePage = () => {
                 messages={centerSection.messages} 
                 currentUserId={userId}
                 onPinToggle={handlePinToggle}
+                roomType={centerSection.type}
               />
             </div>
             
@@ -526,6 +618,7 @@ const HomePage = () => {
                 messages={centerSection.messages} 
                 currentUserId={userId}
                 onPinToggle={handlePinToggle}
+                roomType={centerSection.type}
               />
             </div>
             
