@@ -1,48 +1,71 @@
-import React from 'react';
+import React, { useState } from 'react';
+import PinnedMessages from './PinnedMessages';
 
-const RoomList = ({ rooms, currentRoom, onRoomSelect }) => {
+const RoomList = ({ rooms, currentRoom, onRoomSelect, onPinnedClick, showPinnedView }) => {
+  const [isExpanded, setIsExpanded] = useState(false);
+
+  const handleToggle = () => {
+    setIsExpanded(!isExpanded);
+  };
+
   return (
     <div className="flex flex-col h-full">
-      <div className="flex justify-between items-center p-4 border-b border-gray-200 bg-gray-50">
-        <h3 className="m-0 text-gray-800 text-base font-semibold">Channels</h3>
-        <span className="bg-indigo-500 text-white px-2 py-1 rounded-xl text-xs font-semibold">{rooms.length}</span>
+      <PinnedMessages onPinnedClick={onPinnedClick} isSelected={showPinnedView} />
+      
+      <div className="flex-1 overflow-y-auto">
+        <div className="border-b border-gray-700">
+          <div 
+            className="flex items-center justify-between p-3 cursor-pointer hover:bg-gray-700 transition-colors"
+            onClick={handleToggle}
+          >
+        <div className="flex items-center gap-2">
+          <h3 className="m-0 text-sm font-semibold text-gray-400 uppercase tracking-wide">Rooms</h3>
+          <span className="bg-gray-700 text-gray-400 px-2 py-1 rounded-full text-xs font-medium">{rooms.length}</span>
+        </div>
+        <div className={`transition-transform duration-200 text-gray-400 ${isExpanded ? 'rotate-180' : ''}`}>
+          <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 9l-7 7-7-7" />
+          </svg>
+        </div>
       </div>
       
-      <div className="flex-1 overflow-y-auto py-2 scrollbar-thin scrollbar-thumb-gray-300 scrollbar-track-gray-100 hover:scrollbar-thumb-gray-400">
-        {rooms.length === 0 ? (
-          <div className="flex justify-center items-center h-48 text-gray-500 text-sm">
-            <p>No rooms available</p>
-          </div>
-        ) : (
-          rooms.map((room) => (
-            <div
-              key={room._id}
-              className={`flex items-center p-3 cursor-pointer transition-colors border-l-3 border-transparent ${
-                currentRoom?._id === room._id 
-                  ? 'bg-blue-50 border-l-indigo-500' 
-                  : 'hover:bg-gray-50'
-              }`}
-              onClick={() => onRoomSelect(room)}
-            >
-              <div className="w-8 h-8 rounded-md bg-indigo-500 text-white flex items-center justify-center font-semibold text-sm mr-3 flex-shrink-0">
-                {room.t === 'c' ? '#' : room.t === 'd' ? '@' : '🔒'}
-              </div>
-              <div className="flex-1 min-w-0">
-                <div className="font-semibold text-gray-800 text-sm mb-0.5 whitespace-nowrap overflow-hidden text-ellipsis">
-                  {room.name || room.fname || 'Unnamed Room'}
-                </div>
-                <div className="text-gray-500 text-xs whitespace-nowrap overflow-hidden text-ellipsis">
-                  {room.topic || room.lastMessage?.msg || 'No recent messages'}
-                </div>
-              </div>
-              {room.unread > 0 && (
-                <div className="bg-red-500 text-white rounded-full px-2 py-0.5 text-xs font-semibold min-w-[18px] text-center ml-2">
-                  {room.unread}
-                </div>
-              )}
+      {isExpanded && (
+        <div className="max-h-72 overflow-y-auto">
+          {rooms.length === 0 ? (
+            <div className="p-4 text-center text-gray-400 text-sm">
+              <p>No rooms available</p>
             </div>
-          ))
-        )}
+          ) : (
+            rooms.map((room) => (
+              <div
+                key={room._id}
+                className={`flex items-center p-2 cursor-pointer hover:bg-gray-700 transition-colors gap-3 ${
+                  currentRoom?._id === room._id ? 'bg-gray-700' : ''
+                }`}
+                onClick={() => onRoomSelect(room)}
+              >
+                <div className="w-6 h-6 rounded-md bg-indigo-500 text-white flex items-center justify-center font-semibold text-xs flex-shrink-0">
+                  {room.t === 'c' ? '#' : room.t === 'd' ? '@' : '🔒'}
+                </div>
+                <div className="flex-1 min-w-0">
+                  <div className="text-sm font-medium text-gray-100 whitespace-nowrap overflow-hidden text-ellipsis">
+                    {room.name || room.fname || 'Unnamed Room'}
+                  </div>
+                  <div className="text-xs text-gray-400 whitespace-nowrap overflow-hidden text-ellipsis">
+                    {room.topic || room.lastMessage?.msg || 'No recent messages'}
+                  </div>
+                </div>
+                {room.unread > 0 && (
+                  <div className="bg-red-500 text-white rounded-full px-2 py-0.5 text-xs font-semibold min-w-[18px] text-center">
+                    {room.unread}
+                  </div>
+                )}
+              </div>
+            ))
+          )}
+        </div>
+      )}
+        </div>
       </div>
     </div>
   );

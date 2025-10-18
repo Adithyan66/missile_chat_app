@@ -1,15 +1,20 @@
 import React, { useState, useEffect } from 'react';
-import { useSelector } from 'react-redux';
+import { useSelector, useDispatch } from 'react-redux';
 import { selectAuthToken, selectUserId } from '../store/authSlice';
+import { selectAllUsersPresence, updateUserPresence } from '../store/presenceSlice';
 import { getUsers } from '../services/rocketchat';
+import websocketService from '../services/websocket';
 
 const UsersList = ({ onUserSelect, currentUserId }) => {
+  const dispatch = useDispatch();
   const authToken = useSelector(selectAuthToken);
   const userId = useSelector(selectUserId);
+  const presenceUsers = useSelector(selectAllUsersPresence);
   const [users, setUsers] = useState([]);
   const [isExpanded, setIsExpanded] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
+  const [subscriptionKey, setSubscriptionKey] = useState(null);
 
   const loadUsers = async () => {
     if (!authToken || !userId) return;
@@ -23,6 +28,25 @@ const UsersList = ({ onUserSelect, currentUserId }) => {
         // Filter out the current user
         const otherUsers = result.users.filter(user => user._id !== currentUserId);
         setUsers(otherUsers);
+        
+        // Subscribe to status updates for all users
+        if (otherUsers.length > 0) {
+          const userIds = otherUsers.map(user => user._id);
+          const key = websocketService.subscribeToUserStatuses(userIds, (updatedUser) => {
+            console.log('UsersList received status update:', updatedUser);
+            // Update Redux store
+            dispatch(updateUserPresence(updatedUser));
+            // Update local state
+            setUsers(prevUsers => 
+              prevUsers.map(user => 
+                user._id === updatedUser._id 
+                  ? { ...user, status: updatedUser.status, statusText: updatedUser.statusText }
+                  : user
+              )
+            );
+          });
+          setSubscriptionKey(key);
+        }
       } else {
         setError(result.error);
       }
@@ -43,6 +67,34 @@ const UsersList = ({ onUserSelect, currentUserId }) => {
   const handleUserClick = (user) => {
     onUserSelect(user);
   };
+
+  // Merge presence data with user data
+  useEffect(() => {
+    if (users.length > 0 && Object.keys(presenceUsers).length > 0) {
+      setUsers(prevUsers => 
+        prevUsers.map(user => {
+          const presenceData = presenceUsers[user._id];
+          if (presenceData) {
+            return {
+              ...user,
+              status: presenceData.status || user.status,
+              statusText: presenceData.statusText || user.statusText,
+            };
+          }
+          return user;
+        })
+      );
+    }
+  }, [presenceUsers, users.length]);
+
+  // Cleanup subscription on unmount
+  useEffect(() => {
+    return () => {
+      if (subscriptionKey) {
+        websocketService.unsubscribe(subscriptionKey);
+      }
+    };
+  }, [subscriptionKey]);
 
   const getStatusColor = (status) => {
     switch (status) {

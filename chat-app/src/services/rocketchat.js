@@ -195,6 +195,24 @@ export const getUsers = async (authToken, userId) => {
   }
 };
 
+// Get all channels
+export const getChannels = async (authToken, userId) => {
+  try {
+    const response = await api.get('/channels.list', {
+      headers: getAuthHeaders(authToken, userId),
+    });
+    return {
+      success: true,
+      channels: response.data.channels || [],
+    };
+  } catch (error) {
+    return {
+      success: false,
+      error: error.response?.data?.error || 'Failed to get channels',
+    };
+  }
+};
+
 // Create or get direct message room
 export const createDirectMessage = async (username, authToken, userId) => {
   try {
@@ -211,6 +229,43 @@ export const createDirectMessage = async (username, authToken, userId) => {
     return {
       success: false,
       error: error.response?.data?.error || 'Failed to create direct message',
+    };
+  }
+};
+
+// Get user presence status
+export const getUserPresence = async (userIds, authToken, userId) => {
+  try {
+    const userIdsParam = Array.isArray(userIds) ? userIds.join(',') : userIds;
+    const response = await api.get(`/users.presence?userIds=${userIdsParam}`, {
+      headers: getAuthHeaders(authToken, userId),
+    });
+    return {
+      success: true,
+      users: response.data.users || [],
+    };
+  } catch (error) {
+    return {
+      success: false,
+      error: error.response?.data?.error || 'Failed to get user presence',
+    };
+  }
+};
+
+// Get room info by ID
+export const getRoomById = async (roomId, authToken, userId) => {
+  try {
+    const response = await api.get(`/rooms.info?roomId=${roomId}`, {
+      headers: getAuthHeaders(authToken, userId),
+    });
+    return {
+      success: true,
+      room: response.data.room,
+    };
+  } catch (error) {
+    return {
+      success: false,
+      error: error.response?.data?.error || 'Failed to get room info',
     };
   }
 };

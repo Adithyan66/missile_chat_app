@@ -1,11 +1,18 @@
 import React, { useState, useEffect } from 'react';
 import { useSelector, useDispatch } from 'react-redux';
 import { selectAuthToken, selectUserId, selectUser, logoutThunk, updateUserStatus } from '../store/authSlice';
+import { setCurrentRoomId, setPinnedCount } from '../store/pinnedSlice';
 import { getRooms, getMessages, getDMMessages, setUserStatus, createDirectMessage } from '../services/rocketchat';
+import { getPinnedMessagesCount } from '../services/pinnedMessages';
+import websocketService from '../services/websocket';
 import RoomList from '../components/RoomList';
+import ChannelsList from '../components/ChannelsList';
 import UsersList from '../components/UsersList';
 import MessageList from '../components/MessageList';
 import MessageInput from '../components/MessageInput';
+import PinnedMessagesView from '../components/PinnedMessagesView';
+import DNDToggle from '../components/DNDToggle';
+// import PresenceTest from '../components/PresenceTest';
 
 // Icons
 const UserIcon = ({ className }) => (
@@ -34,14 +41,17 @@ const HomePage = () => {
   
   // Chat state
   const [rooms, setRooms] = useState([]);
-  const [currentRoom, setCurrentRoom] = useState(null);
-  const [messages, setMessages] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   
+  // Center section state - single source of truth
+  const [centerSection, setCenterSection] = useState({
+    type: 'none', // 'none', 'room', 'channel', 'user', 'pinned'
+    data: null,   // room/channel/user object or null
+    messages: []  // messages for current section
+  });
+  
   // User chat state
-  const [selectedUser, setSelectedUser] = useState(null);
-  const [userMessages, setUserMessages] = useState([]);
   const [userLoading, setUserLoading] = useState(false);
   const [userError, setUserError] = useState('');
   const [dmRoomId, setDmRoomId] = useState(null);
@@ -72,6 +82,17 @@ const HomePage = () => {
     }
   }, [user]);
 
+  // Initialize WebSocket connection
+  useEffect(() => {
+    if (authToken && userId) {
+      websocketService.connect();
+    }
+    
+    return () => {
+      websocketService.disconnect();
+    };
+  }, [authToken, userId]);
+
   // Load rooms on mount
   useEffect(() => {
     const loadRooms = async () => {
@@ -82,7 +103,26 @@ const HomePage = () => {
         if (result.success) {
           setRooms(result.rooms);
           if (result.rooms.length > 0) {
-            setCurrentRoom(result.rooms[0]);
+            const firstRoom = result.rooms[0];
+            setCenterSection({
+              type: 'room',
+              data: firstRoom,
+              messages: []
+            });
+            dispatch(setCurrentRoomId(firstRoom._id));
+            
+            // Load messages for the first room
+            try {
+              const messagesResult = await getMessages(firstRoom._id, authToken, userId);
+              if (messagesResult.success) {
+                setCenterSection(prev => ({
+                  ...prev,
+                  messages: messagesResult.messages.reverse()
+                }));
+              }
+            } catch (err) {
+              console.error('Failed to load initial room messages:', err);
+            }
           }
         } else {
           setError(result.error);
@@ -95,43 +135,40 @@ const HomePage = () => {
     };
 
     loadRooms();
-  }, [authToken, userId]);
+  }, [authToken, userId, dispatch]);
 
-  // Load messages when room changes
+  // Load pinned messages count when room changes
   useEffect(() => {
-    const loadMessages = async () => {
-      if (!currentRoom || !authToken || !userId || selectedUser) return; // Don't load room messages when user is selected
+    const loadPinnedCount = async () => {
+      if (!centerSection.data || !authToken || !userId || centerSection.type === 'pinned') return;
       
       try {
-        const result = await getMessages(currentRoom._id, authToken, userId);
+        const result = await getPinnedMessagesCount(centerSection.data._id, authToken, userId);
         if (result.success) {
-          setMessages(result.messages.reverse());
-        } else {
-          // setError(result.error);
+          dispatch(setPinnedCount({ roomId: centerSection.data._id, count: result.count }));
         }
       } catch (err) {
-        setError('Failed to load messages');
+        console.error('Failed to load pinned count:', err);
       }
     };
 
-    loadMessages();
-  }, [currentRoom, authToken, userId, selectedUser]);
+    loadPinnedCount();
+  }, [centerSection.data, centerSection.type, authToken, userId, dispatch]);
 
-  // Poll for new messages every 3 seconds
+  // Poll for new messages every 3 seconds for current center section
   useEffect(() => {
-    if (!currentRoom || !authToken || !userId || selectedUser) return; // Don't poll when user is selected
+    if (!centerSection.data || !authToken || !userId || centerSection.type === 'pinned') return;
 
     const pollMessages = async () => {
       try {
-        const result = await getMessages(currentRoom._id, authToken, userId);
+        const roomId = centerSection.data._id;
+        const result = await getMessages(roomId, authToken, userId);
         if (result.success) {
           const newMessages = result.messages.reverse();
-          setMessages(prevMessages => {
-            if (newMessages.length !== prevMessages.length) {
-              return newMessages;
-            }
-            return prevMessages;
-          });
+          setCenterSection(prev => ({
+            ...prev,
+            messages: newMessages
+          }));
         }
       } catch (err) {
         console.error('Error polling messages:', err);
@@ -140,24 +177,64 @@ const HomePage = () => {
 
     const interval = setInterval(pollMessages, 3000);
     return () => clearInterval(interval);
-  }, [currentRoom, authToken, userId, selectedUser]);
+  }, [centerSection.data, centerSection.type, authToken, userId]);
 
-  const handleRoomSelect = (room) => {
-    setCurrentRoom(room);
-    setMessages([]);
-    setSelectedUser(null); // Clear user selection when selecting a room
-    setDmRoomId(null); // Clear DM room ID
-    setUserMessages([]); // Clear user messages
+  const handleRoomSelect = async (room) => {
+    dispatch(setCurrentRoomId(room._id));
+    setCenterSection({
+      type: 'room',
+      data: room,
+      messages: []
+    });
     setUserError(''); // Clear user error
+    
+    // Load messages for the room
+    try {
+      const result = await getMessages(room._id, authToken, userId);
+      if (result.success) {
+        setCenterSection(prev => ({
+          ...prev,
+          messages: result.messages.reverse()
+        }));
+      }
+    } catch (err) {
+      console.error('Failed to load room messages:', err);
+    }
+  };
+
+  const handleChannelSelect = async (channel) => {
+    dispatch(setCurrentRoomId(channel._id));
+    setCenterSection({
+      type: 'channel',
+      data: channel,
+      messages: []
+    });
+    setUserError(''); // Clear user error
+    
+    // Load messages for the channel
+    try {
+      const result = await getMessages(channel._id, authToken, userId);
+      if (result.success) {
+        setCenterSection(prev => ({
+          ...prev,
+          messages: result.messages.reverse()
+        }));
+      }
+    } catch (err) {
+      console.error('Failed to load channel messages:', err);
+    }
   };
 
   const handleUserSelect = async (user) => {
-    setSelectedUser(user);
     setUserLoading(true);
     setUserError('');
     setError(''); // Clear main error when selecting user
-    setCurrentRoom(null); // Clear room selection when selecting a user
-    setUserMessages([]); // Clear previous messages
+    
+    setCenterSection({
+      type: 'user',
+      data: user,
+      messages: []
+    });
     
     try {
       // Create or get direct message room
@@ -167,7 +244,10 @@ const HomePage = () => {
         // Load messages for the DM room using the correct API
         const messagesResult = await getDMMessages(result.room._id, authToken, userId);
         if (messagesResult.success) {
-          setUserMessages(messagesResult.messages.reverse());
+          setCenterSection(prev => ({
+            ...prev,
+            messages: messagesResult.messages.reverse()
+          }));
         } else {
           setUserError(messagesResult.error);
         }
@@ -176,6 +256,18 @@ const HomePage = () => {
         // Still allow user to see the interface even if room creation fails
         // They can retry or the room might be created when they send first message
       }
+      
+      // Subscribe to this user's status updates
+      websocketService.subscribeToUserStatuses([user._id], (updatedUser) => {
+        setCenterSection(prev => ({
+          ...prev,
+          data: {
+            ...prev.data,
+            status: updatedUser.status,
+            statusText: updatedUser.statusText
+          }
+        }));
+      });
     } catch (err) {
       setUserError('Failed to start conversation');
     } finally {
@@ -184,11 +276,50 @@ const HomePage = () => {
   };
 
   const handleNewMessage = (message) => {
-    setMessages(prevMessages => [...prevMessages, message]);
+    setCenterSection(prev => ({
+      ...prev,
+      messages: [...prev.messages, message]
+    }));
   };
 
-  const handleNewUserMessage = (message) => {
-    setUserMessages(prevMessages => [...prevMessages, message]);
+  const handlePinnedClick = () => {
+    console.log('handlePinnedClick called, showing pinned messages');
+    setCenterSection({
+      type: 'pinned',
+      data: null,
+      messages: []
+    });
+  };
+
+  const handleBackFromPinned = () => {
+    setCenterSection({
+      type: 'none',
+      data: null,
+      messages: []
+    });
+  };
+
+  const handlePinToggle = (messageId, isPinned) => {
+    // Update the message in the current center section messages
+    setCenterSection(prev => ({
+      ...prev,
+      messages: prev.messages.map(msg => 
+        msg._id === messageId 
+          ? { ...msg, pinned: isPinned }
+          : msg
+      )
+    }));
+  };
+
+  const handlePinnedMessageClick = async (roomId) => {
+    // Find the room by ID
+    const room = rooms.find(r => r._id === roomId);
+    if (room) {
+      // Navigate to the room
+      await handleRoomSelect(room);
+    } else {
+      console.error('Room not found:', roomId);
+    }
   };
 
   const handleLogout = () => {
@@ -259,7 +390,7 @@ const HomePage = () => {
     );
   }
 
-  if (error && !selectedUser) {
+  if (error && centerSection.type !== 'user') {
     return (
       <div className="h-50 bg-black flex items-center justify-center">
         <div className="text-white text-xl">Error: {error}</div>
@@ -273,45 +404,69 @@ const HomePage = () => {
       <div className="w-80 bg-gray-900 border-r border-gray-800 flex flex-col">
         {/* Profile Button */}
         <div className="p-4 border-b border-gray-800">
-          <button
-            onClick={() => setIsProfileOpen(true)}
-            className="w-full flex items-center space-x-3 p-3 rounded-lg bg-gray-800 hover:bg-gray-700 transition-colors"
-          >
-            <div className="relative">
-              {user?.avatarUrl ? (
-                <img
-                  src={user.avatarUrl}
-                  alt="Profile"
-                  className="w-10 h-10 rounded-full object-cover"
-                />
-              ) : (
-                <div className="w-10 h-10 rounded-full bg-gray-600 flex items-center justify-center">
-                  <UserIcon className="w-6 h-6 text-gray-300" />
-                </div>
-              )}
-              <div className={`absolute -bottom-1 -right-1 w-4 h-4 rounded-full border-2 border-gray-900 ${getStatusColor(profileData.status)}`}></div>
-            </div>
-            <div className="flex-1 text-left">
-              <div className="font-semibold text-white">{user?.name || user?.username}</div>
-              <div className="text-sm text-gray-400">{getStatusText(profileData.status)}</div>
-            </div>
-            <UserIcon className="w-5 h-5 text-gray-400" />
-          </button>
+          <div className="flex items-center space-x-3">
+            <button
+              onClick={() => setIsProfileOpen(true)}
+              className="flex-1 flex items-center space-x-3 p-3 rounded-lg bg-gray-800 hover:bg-gray-700 transition-colors"
+            >
+              <div className="relative">
+                {user?.avatarUrl ? (
+                  <img
+                    src={user.avatarUrl}
+                    alt="Profile"
+                    className="w-10 h-10 rounded-full object-cover"
+                  />
+                ) : (
+                  <div className="w-10 h-10 rounded-full bg-gray-600 flex items-center justify-center">
+                    <UserIcon className="w-6 h-6 text-gray-300" />
+                  </div>
+                )}
+                <div className={`absolute -bottom-1 -right-1 w-4 h-4 rounded-full border-2 border-gray-900 ${getStatusColor(profileData.status)}`}></div>
+              </div>
+              <div className="flex-1 text-left">
+                <div className="font-semibold text-white">{user?.name || user?.username}</div>
+                <div className="text-sm text-gray-400">{getStatusText(profileData.status)}</div>
+              </div>
+              <UserIcon className="w-5 h-5 text-gray-400" />
+            </button>
+            
+            {/* DND Toggle */}
+            <DNDToggle 
+              variant="compact"
+              onStatusChange={(status, statusText) => {
+                setProfileData(prev => ({
+                  ...prev,
+                  status: status,
+                  statusText: statusText
+                }));
+              }}
+            />
+            
+            {/* Debug Button - Remove in production */}
+       
+          </div>
         </div>
 
+        {/* Channels List */}
+        <ChannelsList 
+          onChannelSelect={handleChannelSelect}
+          currentChannelId={centerSection.type === 'channel' ? centerSection.data?._id : null}
+        />
+
         {/* Room List */}
-        <div className="flex-1 overflow-hidden">
-          <RoomList 
-            rooms={rooms} 
-            currentRoom={currentRoom} 
-            onRoomSelect={handleRoomSelect} 
-          />
-        </div>
+        <RoomList 
+          rooms={rooms} 
+          currentRoom={centerSection.type === 'room' ? centerSection.data : null} 
+          onRoomSelect={handleRoomSelect}
+          onPinnedClick={handlePinnedClick}
+          showPinnedView={centerSection.type === 'pinned'}
+        />
 
         {/* Users List */}
         <UsersList 
           onUserSelect={handleUserSelect}
           currentUserId={userId}
+          selectedUser={centerSection.type === 'user' ? centerSection.data : null}
         />
 
         {/* Logout Button */}
@@ -327,50 +482,88 @@ const HomePage = () => {
 
       {/* Main Chat Area */}
       <div className="flex-1 flex flex-col">
-        {currentRoom ? (
+        {centerSection.type === 'pinned' ? (
+          <PinnedMessagesView onBack={handleBackFromPinned} onRoomSelect={handlePinnedMessageClick} />
+        ) : centerSection.type === 'room' ? (
           <>
             <div className="bg-gray-900 border-b border-gray-800 p-4">
-              <h3 className="text-xl font-semibold">#{currentRoom.name}</h3>
-              <p className="text-gray-400">{currentRoom.topic || 'No topic set'}</p>
+              <h3 className="text-xl font-semibold">#{centerSection.data?.name}</h3>
+              <p className="text-gray-400">{centerSection.data?.topic || 'No topic set'}</p>
             </div>
             
             <div className="flex-1 overflow-hidden">
               <MessageList 
-                messages={messages} 
+                messages={centerSection.messages} 
                 currentUserId={userId}
+                onPinToggle={handlePinToggle}
               />
             </div>
             
             <div className="border-t border-gray-800">
               <MessageInput 
-                roomId={currentRoom._id}
+                roomId={centerSection.data?._id}
                 onNewMessage={handleNewMessage}
               />
             </div>
           </>
-        ) : selectedUser ? (
+        ) : centerSection.type === 'channel' ? (
           <>
             <div className="bg-gray-900 border-b border-gray-800 p-4">
-              <div className="flex items-center space-x-3">
-                <div className="relative">
-                  {selectedUser.avatarETag ? (
-                    <img
-                      src={`${import.meta.env.VITE_ROCKETCHAT_URL}/avatar/${selectedUser.username}?etag=${selectedUser.avatarETag}`}
-                      alt={selectedUser.name}
-                      className="w-10 h-10 rounded-full object-cover"
-                    />
-                  ) : (
-                    <div className="w-10 h-10 rounded-full bg-gray-600 flex items-center justify-center">
-                      <span className="text-gray-300 text-sm font-semibold">
-                        {selectedUser.name ? selectedUser.name.charAt(0).toUpperCase() : selectedUser.username.charAt(0).toUpperCase()}
-                      </span>
+              <h3 className="text-xl font-semibold">#{centerSection.data?.name}</h3>
+              <p className="text-gray-400">{centerSection.data?.topic || 'No topic set'}</p>
+            </div>
+            
+            <div className="flex-1 overflow-hidden">
+              <MessageList 
+                messages={centerSection.messages} 
+                currentUserId={userId}
+                onPinToggle={handlePinToggle}
+              />
+            </div>
+            
+            <div className="border-t border-gray-800">
+              <MessageInput 
+                roomId={centerSection.data?._id}
+                onNewMessage={handleNewMessage}
+              />
+            </div>
+          </>
+        ) : centerSection.type === 'user' ? (
+          <>
+            <div className="bg-gray-900 border-b border-gray-800 p-4">
+              <div className="flex items-center justify-between">
+                <div className="flex items-center space-x-3">
+                  <div className="relative">
+                    {centerSection.data?.avatarETag ? (
+                      <img
+                        src={`${import.meta.env.VITE_ROCKETCHAT_URL}/avatar/${centerSection.data.username}?etag=${centerSection.data.avatarETag}`}
+                        alt={centerSection.data.name}
+                        className="w-10 h-10 rounded-full object-cover"
+                      />
+                    ) : (
+                      <div className="w-10 h-10 rounded-full bg-gray-600 flex items-center justify-center">
+                        <span className="text-gray-300 text-sm font-semibold">
+                          {centerSection.data?.name ? centerSection.data.name.charAt(0).toUpperCase() : centerSection.data?.username?.charAt(0).toUpperCase()}
+                        </span>
+                      </div>
+                    )}
+                    <div className={`absolute -bottom-1 -right-1 w-4 h-4 rounded-full border-2 border-gray-900 ${getStatusColor(centerSection.data?.status)}`}></div>
+                  </div>
+                  <div>
+                    <h3 className="text-xl font-semibold">{centerSection.data?.name || centerSection.data?.username}</h3>
+                    <div className="flex items-center space-x-2">
+                      <p className="text-gray-400">{getStatusText(centerSection.data?.status)}</p>
+                      {centerSection.data?.status === 'busy' && centerSection.data?.statusText && (
+                        <span className="text-xs text-gray-500">- {centerSection.data.statusText}</span>
+                      )}
                     </div>
-                  )}
-                  <div className={`absolute -bottom-1 -right-1 w-4 h-4 rounded-full border-2 border-gray-900 ${getStatusColor(selectedUser.status)}`}></div>
+                  </div>
                 </div>
-                <div>
-                  <h3 className="text-xl font-semibold">{selectedUser.name || selectedUser.username}</h3>
-                  <p className="text-gray-400">{getStatusText(selectedUser.status)}</p>
+                
+                {/* Real-time status indicator */}
+                <div className="flex items-center space-x-2">
+                  <div className={`w-2 h-2 rounded-full ${getStatusColor(centerSection.data?.status).replace('bg-', 'bg-')}`}></div>
+                  <span className="text-xs text-gray-400">Live</span>
                 </div>
               </div>
             </div>
@@ -395,7 +588,7 @@ const HomePage = () => {
                           <span className="text-red-400 text-sm">{userError}</span>
                         </div>
                         <button 
-                          onClick={() => handleUserSelect(selectedUser)}
+                          onClick={() => handleUserSelect(centerSection.data)}
                           className="text-red-400 hover:text-red-300 text-sm underline"
                         >
                           Retry
@@ -404,7 +597,7 @@ const HomePage = () => {
                     </div>
                   )}
                   <div className="flex-1 overflow-hidden">
-                    {userMessages.length === 0 && !userError ? (
+                    {centerSection.messages.length === 0 && !userError ? (
                       <div className="flex items-center justify-center h-full">
                         <div className="text-center">
                           <div className="w-16 h-16 bg-gray-800 rounded-full flex items-center justify-center mx-auto mb-4">
@@ -418,8 +611,9 @@ const HomePage = () => {
                       </div>
                     ) : (
                       <MessageList 
-                        messages={userMessages} 
+                        messages={centerSection.messages} 
                         currentUserId={userId}
+                        onPinToggle={handlePinToggle}
                       />
                     )}
                   </div>
@@ -431,7 +625,7 @@ const HomePage = () => {
               <div className="border-t border-gray-800">
                 <MessageInput 
                   roomId={dmRoomId}
-                  onNewMessage={handleNewUserMessage}
+                  onNewMessage={handleNewMessage}
                 />
               </div>
             )}
@@ -439,21 +633,21 @@ const HomePage = () => {
         ) : (
           <div className="flex-1 flex items-center justify-center">
             <div className="text-center">
-              <h3 className="text-xl font-semibold mb-2">Select a room or user to start chatting</h3>
-              <p className="text-gray-400">Choose a room from the sidebar or select a user to view messages</p>
+              <h3 className="text-xl font-semibold mb-2">Select a channel, room, or user to start chatting</h3>
+              <p className="text-gray-400">Choose a channel, room, or user from the sidebar to view messages</p>
             </div>
           </div>
         )}
       </div>
 
-      {/* Right Panel - Tasks Placeholder */}
+      {/* Right Panel - Presence Test */}
       <div className="w-80 bg-gray-900 border-l border-gray-800 flex flex-col">
         <div className="p-4 border-b border-gray-800">
-          <h3 className="text-lg font-semibold">Tasks</h3>
+          <h3 className="text-lg font-semibold">Presence Test</h3>
         </div>
-        <div className="flex-1 p-4">
-          <p className="text-gray-400">Tasks panel placeholder</p>
-        </div>
+        {/* <div className="flex-1 p-4 overflow-y-auto">
+          <PresenceTest />
+        </div> */}
       </div>
 
       {/* Profile Slide-out Panel */}

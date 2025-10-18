@@ -164,12 +164,24 @@ export const initializeAuthThunk = createAsyncThunk(
     const userId = localStorage.getItem('userId');
     const userData = localStorage.getItem('user');
     const userRoles = localStorage.getItem('roles'); // Add roles to localStorage
+    const userStatus = localStorage.getItem('userStatus');
+    const userStatusText = localStorage.getItem('userStatusText');
 
     if (token && userId && userData) {
+      const user = JSON.parse(userData);
+      
+      // Restore user status if available
+      if (userStatus) {
+        user.status = userStatus;
+      }
+      if (userStatusText) {
+        user.statusText = userStatusText;
+      }
+      
       return {
         authToken: token,
         userId: userId,
-        user: JSON.parse(userData),
+        user: user,
         roles: userRoles ? JSON.parse(userRoles) : [],
       };
     }
@@ -188,6 +200,14 @@ export const loginThunk = createAsyncThunk(
     localStorage.setItem('user', JSON.stringify(user));
     localStorage.setItem('roles', JSON.stringify(roles)); // Store roles
     
+    // Store user status for persistence
+    if (user.status) {
+      localStorage.setItem('userStatus', user.status);
+    }
+    if (user.statusText) {
+      localStorage.setItem('userStatusText', user.statusText);
+    }
+    
     return { authToken, userId, user, roles };
   }
 );
@@ -200,6 +220,8 @@ export const logoutThunk = createAsyncThunk(
     localStorage.removeItem('userId');
     localStorage.removeItem('user');
     localStorage.removeItem('roles');
+    localStorage.removeItem('userStatus');
+    localStorage.removeItem('userStatusText');
   }
 );
 
@@ -230,6 +252,12 @@ const authSlice = createSlice({
       if (state.user) {
         state.user.status = action.payload.status;
         state.user.statusText = action.payload.statusText || state.user.statusText;
+        
+        // Persist status to localStorage
+        localStorage.setItem('userStatus', action.payload.status);
+        if (action.payload.statusText) {
+          localStorage.setItem('userStatusText', action.payload.statusText);
+        }
       }
     },
   },

@@ -1,16 +1,21 @@
 import React, { useState, useEffect } from 'react';
 import { useSelector, useDispatch } from 'react-redux';
 import { selectAuthToken, selectUserId, selectUser, logoutThunk } from '../store/authSlice';
+import { selectShowPinnedView, setShowPinnedView, setCurrentRoomId, setPinnedCount } from '../store/pinnedSlice';
 import { getRooms, getMessages } from '../services/rocketchat';
+import { getPinnedMessagesCount } from '../services/pinnedMessages';
 import RoomList from './RoomList';
 import MessageList from './MessageList';
 import MessageInput from './MessageInput';
+import PinnedMessagesView from './PinnedMessagesView';
+import ErrorNotification from './ErrorNotification';
 
 const UserChat = () => {
   const dispatch = useDispatch();
   const authToken = useSelector(selectAuthToken);
   const userId = useSelector(selectUserId);
   const user = useSelector(selectUser);
+  const showPinnedView = useSelector(selectShowPinnedView);
   const [rooms, setRooms] = useState([]);
   const [currentRoom, setCurrentRoom] = useState(null);
   const [messages, setMessages] = useState([]);
@@ -28,7 +33,9 @@ const UserChat = () => {
           setRooms(result.rooms);
           // Select the first room by default
           if (result.rooms.length > 0) {
-            setCurrentRoom(result.rooms[0]);
+            const firstRoom = result.rooms[0];
+            setCurrentRoom(firstRoom);
+            dispatch(setCurrentRoomId(firstRoom._id));
           }
         } else {
           setError(result.error);
@@ -63,6 +70,24 @@ const UserChat = () => {
     loadMessages();
   }, [currentRoom, authToken, userId]);
 
+  // Load pinned messages count when room changes
+  useEffect(() => {
+    const loadPinnedCount = async () => {
+      if (!currentRoom || !authToken || !userId) return;
+      
+      try {
+        const result = await getPinnedMessagesCount(currentRoom._id, authToken, userId);
+        if (result.success) {
+          dispatch(setPinnedCount({ roomId: currentRoom._id, count: result.count }));
+        }
+      } catch (err) {
+        console.error('Failed to load pinned count:', err);
+      }
+    };
+
+    loadPinnedCount();
+  }, [currentRoom, authToken, userId, dispatch]);
+
   // Poll for new messages every 3 seconds
   useEffect(() => {
     if (!currentRoom || !authToken || !userId) return;
@@ -92,10 +117,31 @@ const UserChat = () => {
   const handleRoomSelect = (room) => {
     setCurrentRoom(room);
     setMessages([]);
+    dispatch(setCurrentRoomId(room._id));
   };
 
   const handleNewMessage = (message) => {
     setMessages(prevMessages => [...prevMessages, message]);
+  };
+
+  const handlePinnedClick = () => {
+    console.log('handlePinnedClick called, dispatching setShowPinnedView(true)');
+    dispatch(setShowPinnedView(true));
+  };
+
+  const handleBackFromPinned = () => {
+    dispatch(setShowPinnedView(false));
+  };
+
+  const handlePinToggle = (messageId, isPinned) => {
+    // Update the message in the current messages list
+    setMessages(prevMessages => 
+      prevMessages.map(msg => 
+        msg._id === messageId 
+          ? { ...msg, pinned: isPinned }
+          : msg
+      )
+    );
   };
 
   const handleLogout = () => {
@@ -132,6 +178,7 @@ const UserChat = () => {
 
   return (
     <div className="flex flex-col h-screen bg-gray-50">
+      <ErrorNotification />
       <div className="flex justify-between items-center p-4 bg-white border-b border-gray-200 shadow-sm">
         <div className="flex flex-col">
           <span className="font-semibold text-gray-800 text-base">{user?.name || user?.username}</span>
@@ -150,12 +197,16 @@ const UserChat = () => {
           <RoomList 
             rooms={rooms} 
             currentRoom={currentRoom} 
-            onRoomSelect={handleRoomSelect} 
+            onRoomSelect={handleRoomSelect}
+            onPinnedClick={handlePinnedClick}
+            showPinnedView={showPinnedView}
           />
         </div>
         
         <div className="flex-1 flex flex-col bg-gray-50">
-          {currentRoom ? (
+          {showPinnedView ? (
+            <PinnedMessagesView onBack={handleBackFromPinned} onRoomSelect={handleRoomSelect} />
+          ) : currentRoom ? (
             <>
               <div className="p-4 bg-white border-b border-gray-200">
                 <h3 className="m-0 mb-1 text-gray-800 text-lg">#{currentRoom.name}</h3>
@@ -165,6 +216,7 @@ const UserChat = () => {
               <MessageList 
                 messages={messages} 
                 currentUserId={userId}
+                onPinToggle={handlePinToggle}
               />
               
               <MessageInput 
