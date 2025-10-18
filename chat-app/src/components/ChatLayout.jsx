@@ -5,7 +5,6 @@ import { getRooms, getMessages } from '../services/rocketchat';
 import RoomList from './RoomList';
 import MessageList from './MessageList';
 import MessageInput from './MessageInput';
-import './ChatLayout.css';
 
 const UserChat = () => {
   const dispatch = useDispatch();
@@ -105,9 +104,9 @@ const UserChat = () => {
 
   if (loading) {
     return (
-      <div className="chat-layout">
-        <div className="loading-container">
-          <div className="loading-spinner"></div>
+      <div className="flex flex-col h-screen bg-gray-50">
+        <div className="flex flex-col justify-center items-center h-screen text-gray-500">
+          <div className="w-10 h-10 border-4 border-gray-300 border-t-indigo-500 rounded-full animate-spin mb-4"></div>
           <p>Loading chat...</p>
         </div>
       </div>
@@ -116,11 +115,14 @@ const UserChat = () => {
 
   if (error) {
     return (
-      <div className="chat-layout">
-        <div className="error-container">
-          <h2>Error</h2>
+      <div className="flex flex-col h-screen bg-gray-50">
+        <div className="flex flex-col justify-center items-center h-screen text-gray-500 text-center p-5">
+          <h2 className="text-red-500 mb-4">Error</h2>
           <p>{error}</p>
-          <button onClick={() => window.location.reload()} className="retry-button">
+          <button 
+            onClick={() => window.location.reload()} 
+            className="bg-indigo-500 text-white border-none px-6 py-3 rounded-md cursor-pointer text-base mt-4 transition-colors hover:bg-indigo-600"
+          >
             Retry
           </button>
         </div>
@@ -129,19 +131,22 @@ const UserChat = () => {
   }
 
   return (
-    <div className="chat-layout">
-      <div className="chat-header">
-        <div className="user-info">
-          <span className="user-name">{user?.name || user?.username}</span>
-          <span className="user-status">Online</span>
+    <div className="flex flex-col h-screen bg-gray-50">
+      <div className="flex justify-between items-center p-4 bg-white border-b border-gray-200 shadow-sm">
+        <div className="flex flex-col">
+          <span className="font-semibold text-gray-800 text-base">{user?.name || user?.username}</span>
+          <span className="text-xs text-green-500 mt-0.5">Online</span>
         </div>
-        <button onClick={handleLogout} className="logout-button">
+        <button 
+          onClick={handleLogout} 
+          className="bg-red-500 text-white border-none px-4 py-2 rounded-md cursor-pointer text-sm transition-colors hover:bg-red-600"
+        >
           Logout
         </button>
       </div>
       
-      <div className="chat-content">
-        <div className="sidebar">
+      <div className="flex flex-1 overflow-hidden">
+        <div className="w-1/4 min-w-64 bg-white border-r border-gray-200 flex flex-col">
           <RoomList 
             rooms={rooms} 
             currentRoom={currentRoom} 
@@ -149,12 +154,12 @@ const UserChat = () => {
           />
         </div>
         
-        <div className="chat-area">
+        <div className="flex-1 flex flex-col bg-gray-50">
           {currentRoom ? (
             <>
-              <div className="chat-header-room">
-                <h3>#{currentRoom.name}</h3>
-                <p>{currentRoom.topic || 'No topic set'}</p>
+              <div className="p-4 bg-white border-b border-gray-200">
+                <h3 className="m-0 mb-1 text-gray-800 text-lg">#{currentRoom.name}</h3>
+                <p className="m-0 text-gray-500 text-sm">{currentRoom.topic || 'No topic set'}</p>
               </div>
               
               <MessageList 
@@ -168,8 +173,8 @@ const UserChat = () => {
               />
             </>
           ) : (
-            <div className="no-room-selected">
-              <h3>Select a room to start chatting</h3>
+            <div className="flex flex-col justify-center items-center h-full text-gray-500 text-center">
+              <h3 className="mb-2 text-gray-800">Select a room to start chatting</h3>
               <p>Choose a room from the sidebar to view messages</p>
             </div>
           )}

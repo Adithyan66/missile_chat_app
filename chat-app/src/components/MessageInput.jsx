@@ -2,7 +2,6 @@ import React, { useState } from 'react';
 import { useSelector } from 'react-redux';
 import { selectAuthToken, selectUserId } from '../store/authSlice';
 import { sendMessage } from '../services/rocketchat';
-import './MessageInput.css';
 
 const MessageInput = ({ roomId, onNewMessage }) => {
   const [message, setMessage] = useState('');
@@ -44,31 +43,31 @@ const MessageInput = ({ roomId, onNewMessage }) => {
   };
 
   return (
-    <div className="message-input-container">
+    <div className="p-4 bg-white border-t border-gray-200">
       {error && (
-        <div className="error-message">
+        <div className="bg-red-50 text-red-600 px-3 py-2 rounded-md mb-3 text-sm border border-red-200">
           {error}
         </div>
       )}
       
-      <form onSubmit={handleSubmit} className="message-input-form">
-        <div className="input-wrapper">
+      <form onSubmit={handleSubmit} className="w-full">
+        <div className="flex items-end bg-gray-50 border-2 border-gray-200 rounded-3xl px-3 py-2 transition-colors focus-within:border-indigo-500">
           <textarea
             value={message}
             onChange={(e) => setMessage(e.target.value)}
             onKeyPress={handleKeyPress}
             placeholder="Type a message..."
             disabled={sending}
-            className="message-textarea"
+            className="flex-1 border-none bg-transparent resize-none outline-none text-sm leading-relaxed max-h-32 min-h-5 font-inherit px-2 py-1 placeholder-gray-500"
             rows="1"
           />
           <button
             type="submit"
             disabled={!message.trim() || sending}
-            className="send-button"
+            className="bg-indigo-500 text-white border-none rounded-full w-9 h-9 flex items-center justify-center cursor-pointer transition-all duration-200 ml-2 flex-shrink-0 hover:bg-indigo-600 hover:scale-105 disabled:bg-gray-400 disabled:cursor-not-allowed disabled:transform-none"
           >
             {sending ? (
-              <div className="sending-spinner"></div>
+              <div className="w-4 h-4 border-2 border-white/30 border-t-white rounded-full animate-spin"></div>
             ) : (
               <svg width="20" height="20" viewBox="0 0 24 24" fill="none">
                 <path

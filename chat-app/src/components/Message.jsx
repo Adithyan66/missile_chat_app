@@ -1,5 +1,4 @@
 import React from 'react';
-import './Message.css';
 
 const Message = ({ message, isOwn }) => {
   const formatTime = (timestamp) => {
@@ -37,37 +36,47 @@ const Message = ({ message, isOwn }) => {
   };
 
   return (
-    <div className={`message-container ${isOwn ? 'own' : 'other'}`}>
-      <div className="message-bubble">
-        <div className="message-header">
-          <span className="sender-name">
+    <div className={`flex mb-2 ${isOwn ? 'justify-end' : 'justify-start'}`}>
+      <div className={`max-w-[70%] px-4 py-3 rounded-2xl relative break-words ${
+        isOwn 
+          ? 'bg-gradient-to-br from-indigo-500 to-purple-600 text-white rounded-br-md' 
+          : 'bg-white text-gray-800 border border-gray-200 rounded-bl-md shadow-sm'
+      }`}>
+        <div className="flex justify-between items-center mb-1">
+          <span className={`font-semibold text-xs mr-2 ${
+            isOwn ? 'text-white/90' : 'text-indigo-500'
+          }`}>
             {message.u?.name || message.u?.username || 'Unknown User'}
           </span>
-          <span className="message-time">
+          <span className="text-xs opacity-70">
             {formatTime(message.ts)}
           </span>
         </div>
         
-        <div className="message-content">
+        <div className="text-sm leading-relaxed whitespace-pre-wrap">
           {message.msg}
         </div>
         
         {message.attachments && message.attachments.length > 0 && (
-          <div className="message-attachments">
+          <div className="mt-2">
             {message.attachments.map((attachment, index) => (
-              <div key={index} className="attachment">
+              <div key={index} className={`mt-2 p-2 rounded-lg border ${
+                isOwn 
+                  ? 'bg-white/10 border-white/20' 
+                  : 'bg-gray-50 border-gray-200'
+              }`}>
                 {attachment.image_url && (
                   <img 
                     src={attachment.image_url} 
                     alt="Attachment" 
-                    className="attachment-image"
+                    className="max-w-full rounded mb-1"
                   />
                 )}
                 {attachment.title && (
-                  <div className="attachment-title">{attachment.title}</div>
+                  <div className="font-semibold text-xs mb-0.5">{attachment.title}</div>
                 )}
                 {attachment.description && (
-                  <div className="attachment-description">{attachment.description}</div>
+                  <div className="text-xs opacity-80">{attachment.description}</div>
                 )}
               </div>
             ))}

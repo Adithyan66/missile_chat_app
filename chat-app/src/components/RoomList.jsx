@@ -1,39 +1,42 @@
 import React from 'react';
-import './RoomList.css';
 
 const RoomList = ({ rooms, currentRoom, onRoomSelect }) => {
   return (
-    <div className="room-list">
-      <div className="room-list-header">
-        <h3>Channels</h3>
-        <span className="room-count">{rooms.length}</span>
+    <div className="flex flex-col h-full">
+      <div className="flex justify-between items-center p-4 border-b border-gray-200 bg-gray-50">
+        <h3 className="m-0 text-gray-800 text-base font-semibold">Channels</h3>
+        <span className="bg-indigo-500 text-white px-2 py-1 rounded-xl text-xs font-semibold">{rooms.length}</span>
       </div>
       
-      <div className="room-list-content">
+      <div className="flex-1 overflow-y-auto py-2 scrollbar-thin scrollbar-thumb-gray-300 scrollbar-track-gray-100 hover:scrollbar-thumb-gray-400">
         {rooms.length === 0 ? (
-          <div className="no-rooms">
+          <div className="flex justify-center items-center h-48 text-gray-500 text-sm">
             <p>No rooms available</p>
           </div>
         ) : (
           rooms.map((room) => (
             <div
               key={room._id}
-              className={`room-item ${currentRoom?._id === room._id ? 'active' : ''}`}
+              className={`flex items-center p-3 cursor-pointer transition-colors border-l-3 border-transparent ${
+                currentRoom?._id === room._id 
+                  ? 'bg-blue-50 border-l-indigo-500' 
+                  : 'hover:bg-gray-50'
+              }`}
               onClick={() => onRoomSelect(room)}
             >
-              <div className="room-icon">
+              <div className="w-8 h-8 rounded-md bg-indigo-500 text-white flex items-center justify-center font-semibold text-sm mr-3 flex-shrink-0">
                 {room.t === 'c' ? '#' : room.t === 'd' ? '@' : '🔒'}
               </div>
-              <div className="room-info">
-                <div className="room-name">
+              <div className="flex-1 min-w-0">
+                <div className="font-semibold text-gray-800 text-sm mb-0.5 whitespace-nowrap overflow-hidden text-ellipsis">
                   {room.name || room.fname || 'Unnamed Room'}
                 </div>
-                <div className="room-topic">
+                <div className="text-gray-500 text-xs whitespace-nowrap overflow-hidden text-ellipsis">
                   {room.topic || room.lastMessage?.msg || 'No recent messages'}
                 </div>
               </div>
               {room.unread > 0 && (
-                <div className="unread-badge">
+                <div className="bg-red-500 text-white rounded-full px-2 py-0.5 text-xs font-semibold min-w-[18px] text-center ml-2">
                   {room.unread}
                 </div>
               )}

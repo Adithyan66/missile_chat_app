@@ -1,6 +1,5 @@
 import React, { useEffect, useRef } from 'react';
 import Message from './Message';
-import './MessageList.css';
 
 const MessageList = ({ messages, currentUserId }) => {
   const messagesEndRef = useRef(null);
@@ -15,8 +14,8 @@ const MessageList = ({ messages, currentUserId }) => {
 
   if (messages.length === 0) {
     return (
-      <div className="message-list">
-        <div className="no-messages">
+      <div className="flex-1 overflow-y-auto p-4 flex flex-col gap-2">
+        <div className="flex justify-center items-center h-full text-gray-500 text-base text-center">
           <p>No messages yet. Start the conversation!</p>
         </div>
       </div>
@@ -24,7 +23,7 @@ const MessageList = ({ messages, currentUserId }) => {
   }
 
   return (
-    <div className="message-list">
+    <div className="flex-1 overflow-y-auto p-4 flex flex-col gap-2 scrollbar-thin scrollbar-thumb-gray-300 scrollbar-track-gray-100 hover:scrollbar-thumb-gray-400">
       {messages.map((message, index) => (
         <Message
           key={message._id || index}
