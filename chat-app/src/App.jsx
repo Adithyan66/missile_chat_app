@@ -1,30 +1,44 @@
-import React from 'react';
-import { AuthProvider, useAuth } from './contexts/AuthContext';
+import React, { useEffect } from 'react';
+import { useSelector, useDispatch } from 'react-redux';
+import { selectIsAuthenticated, selectAuthLoading, initializeAuthThunk } from './store/authSlice';
 import Login from './components/Login';
-import ChatLayout from './components/ChatLayout';
-import './App.css';
+import HomePage from './pages/HomePage';
+import { Route, Routes } from 'react-router-dom';
+import UserProtected from './components/proctectedRoutes/UserProtected';
 
 const AppContent = () => {
-  const { isAuthenticated, loading } = useAuth();
+  const dispatch = useDispatch();
+  const isAuthenticated = useSelector(selectIsAuthenticated);
+  const loading = useSelector(selectAuthLoading);
+
+  useEffect(() => {
+    dispatch(initializeAuthThunk());
+  }, [dispatch]);
 
   if (loading) {
     return (
-      <div className="app-loading">
-        <div className="loading-spinner"></div>
-        <p>Loading...</p>
-      </div>
+      // <div className="app-loading">
+      //   <div className="loading-spinner"></div>
+      <p>Loading...</p>
+      // </div>
     );
   }
 
-  return isAuthenticated ? <ChatLayout /> : <Login />;
+  // return isAuthenticated ? <ChatLayout /> : <Login />;
+
+  return (
+    <Routes>
+      <Route path="/login" element={<Login />} />
+      <Route path="/home" element={<UserProtected><HomePage /></UserProtected>} />
+
+
+      <Route path="/" element={<Login />} />
+    </Routes>
+  )
 };
 
 function App() {
-  return (
-    <AuthProvider>
-      <AppContent />
-    </AuthProvider>
-  );
+  return <AppContent />;
 }
 
 export default App;

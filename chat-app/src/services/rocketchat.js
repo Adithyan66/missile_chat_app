@@ -27,6 +27,7 @@ export const login = async (username, password) => {
         authToken: response.data.data.authToken,
         userId: response.data.data.userId,
         user: response.data.data.me,
+        roles: response.data.data.me.roles || [],
       };
     } else {
       return {
@@ -96,6 +97,24 @@ export const getMessages = async (roomId, authToken, userId, count = 50) => {
   }
 };
 
+// Get messages for a DM room
+export const getDMMessages = async (roomId, authToken, userId, count = 50) => {
+  try {
+    const response = await api.get(`/im.history?roomId=${roomId}&count=${count}`, {
+      headers: getAuthHeaders(authToken, userId),
+    });
+    return {
+      success: true,
+      messages: response.data.messages || [],
+    };
+  } catch (error) {
+    return {
+      success: false,
+      error: error.response?.data?.error || 'Failed to get DM messages',
+    };
+  }
+};
+
 // Send a message
 export const sendMessage = async (roomId, message, authToken, userId) => {
   try {
@@ -133,6 +152,65 @@ export const getRoomInfo = async (roomId, authToken, userId) => {
     return {
       success: false,
       error: error.response?.data?.error || 'Failed to get room info',
+    };
+  }
+};
+
+// Set user status
+export const setUserStatus = async (authToken, userId, statusData) => {
+  try {
+    const response = await api.post('/users.setStatus', {
+      status: statusData.status,
+      message: statusData.message || '',
+    }, {
+      headers: getAuthHeaders(authToken, userId),
+    });
+    return {
+      success: true,
+      data: response.data,
+    };
+  } catch (error) {
+    return {
+      success: false,
+      error: error.response?.data?.error || 'Failed to update status',
+    };
+  }
+};
+
+// Get all users
+export const getUsers = async (authToken, userId) => {
+  try {
+    const response = await api.get('/users.list', {
+      headers: getAuthHeaders(authToken, userId),
+    });
+    return {
+      success: true,
+      users: response.data.users || [],
+    };
+  } catch (error) {
+    return {
+      success: false,
+      error: error.response?.data?.error || 'Failed to get users',
+    };
+  }
+};
+
+// Create or get direct message room
+export const createDirectMessage = async (username, authToken, userId) => {
+  try {
+    const response = await api.post('/im.create', {
+      username: username,
+    }, {
+      headers: getAuthHeaders(authToken, userId),
+    });
+    return {
+      success: true,
+      room: response.data.room,
+    };
+  } catch (error) {
+    return {
+      success: false,
+      error: error.response?.data?.error || 'Failed to create direct message',
     };
   }
 };

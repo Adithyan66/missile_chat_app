@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
-import { useAuth } from '../contexts/AuthContext';
+import { useSelector } from 'react-redux';
+import { selectAuthToken, selectUserId } from '../store/authSlice';
 import { sendMessage } from '../services/rocketchat';
 import './MessageInput.css';
 
@@ -7,7 +8,8 @@ const MessageInput = ({ roomId, onNewMessage }) => {
   const [message, setMessage] = useState('');
   const [sending, setSending] = useState(false);
   const [error, setError] = useState('');
-  const { authToken, userId } = useAuth();
+  const authToken = useSelector(selectAuthToken);
+  const userId = useSelector(selectUserId);
 
   const handleSubmit = async (e) => {
     e.preventDefault();

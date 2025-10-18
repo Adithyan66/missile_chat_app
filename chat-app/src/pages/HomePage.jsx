@@ -1,0 +1,730 @@
+import React, { useState, useEffect } from 'react';
+import { useSelector, useDispatch } from 'react-redux';
+import { selectAuthToken, selectUserId, selectUser, logoutThunk, updateUserStatus } from '../store/authSlice';
+import { getRooms, getMessages, getDMMessages, setUserStatus, createDirectMessage } from '../services/rocketchat';
+import RoomList from '../components/RoomList';
+import UsersList from '../components/UsersList';
+import MessageList from '../components/MessageList';
+import MessageInput from '../components/MessageInput';
+
+// Icons
+const UserIcon = ({ className }) => (
+  <svg className={className} fill="none" stroke="currentColor" viewBox="0 0 24 24">
+    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M16 7a4 4 0 11-8 0 4 4 0 018 0zM12 14a7 7 0 00-7 7h14a7 7 0 00-7-7z" />
+  </svg>
+);
+
+const CloseIcon = ({ className }) => (
+  <svg className={className} fill="none" stroke="currentColor" viewBox="0 0 24 24">
+    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
+  </svg>
+);
+
+const EditIcon = ({ className }) => (
+  <svg className={className} fill="none" stroke="currentColor" viewBox="0 0 24 24">
+    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z" />
+  </svg>
+);
+
+const HomePage = () => {
+  const dispatch = useDispatch();
+  const authToken = useSelector(selectAuthToken);
+  const userId = useSelector(selectUserId);
+  const user = useSelector(selectUser);
+  
+  // Chat state
+  const [rooms, setRooms] = useState([]);
+  const [currentRoom, setCurrentRoom] = useState(null);
+  const [messages, setMessages] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
+  
+  // User chat state
+  const [selectedUser, setSelectedUser] = useState(null);
+  const [userMessages, setUserMessages] = useState([]);
+  const [userLoading, setUserLoading] = useState(false);
+  const [userError, setUserError] = useState('');
+  const [dmRoomId, setDmRoomId] = useState(null);
+  
+  // Profile panel state
+  const [isProfileOpen, setIsProfileOpen] = useState(false);
+  const [isEditing, setIsEditing] = useState(false);
+  const [profileData, setProfileData] = useState({
+    name: '',
+    username: '',
+    bio: '',
+    nickname: '',
+    statusText: '',
+    status: 'online'
+  });
+
+  // Initialize profile data from Redux
+  useEffect(() => {
+    if (user) {
+      setProfileData({
+        name: user.name || '',
+        username: user.username || '',
+        bio: user.bio || '',
+        nickname: user.nickname || '',
+        statusText: user.statusText || '',
+        status: user.status || 'offline'
+      });
+    }
+  }, [user]);
+
+  // Load rooms on mount
+  useEffect(() => {
+    const loadRooms = async () => {
+      if (!authToken || !userId) return;
+      
+      try {
+        const result = await getRooms(authToken, userId);
+        if (result.success) {
+          setRooms(result.rooms);
+          if (result.rooms.length > 0) {
+            setCurrentRoom(result.rooms[0]);
+          }
+        } else {
+          setError(result.error);
+        }
+      } catch (err) {
+        setError('Failed to load rooms');
+      } finally {
+        setLoading(false);
+      }
+    };
+
+    loadRooms();
+  }, [authToken, userId]);
+
+  // Load messages when room changes
+  useEffect(() => {
+    const loadMessages = async () => {
+      if (!currentRoom || !authToken || !userId || selectedUser) return; // Don't load room messages when user is selected
+      
+      try {
+        const result = await getMessages(currentRoom._id, authToken, userId);
+        if (result.success) {
+          setMessages(result.messages.reverse());
+        } else {
+          // setError(result.error);
+        }
+      } catch (err) {
+        setError('Failed to load messages');
+      }
+    };
+
+    loadMessages();
+  }, [currentRoom, authToken, userId, selectedUser]);
+
+  // Poll for new messages every 3 seconds
+  useEffect(() => {
+    if (!currentRoom || !authToken || !userId || selectedUser) return; // Don't poll when user is selected
+
+    const pollMessages = async () => {
+      try {
+        const result = await getMessages(currentRoom._id, authToken, userId);
+        if (result.success) {
+          const newMessages = result.messages.reverse();
+          setMessages(prevMessages => {
+            if (newMessages.length !== prevMessages.length) {
+              return newMessages;
+            }
+            return prevMessages;
+          });
+        }
+      } catch (err) {
+        console.error('Error polling messages:', err);
+      }
+    };
+
+    const interval = setInterval(pollMessages, 3000);
+    return () => clearInterval(interval);
+  }, [currentRoom, authToken, userId, selectedUser]);
+
+  const handleRoomSelect = (room) => {
+    setCurrentRoom(room);
+    setMessages([]);
+    setSelectedUser(null); // Clear user selection when selecting a room
+    setDmRoomId(null); // Clear DM room ID
+    setUserMessages([]); // Clear user messages
+    setUserError(''); // Clear user error
+  };
+
+  const handleUserSelect = async (user) => {
+    setSelectedUser(user);
+    setUserLoading(true);
+    setUserError('');
+    setError(''); // Clear main error when selecting user
+    setCurrentRoom(null); // Clear room selection when selecting a user
+    setUserMessages([]); // Clear previous messages
+    
+    try {
+      // Create or get direct message room
+      const result = await createDirectMessage(user.username, authToken, userId);
+      if (result.success) {
+        setDmRoomId(result.room._id);
+        // Load messages for the DM room using the correct API
+        const messagesResult = await getDMMessages(result.room._id, authToken, userId);
+        if (messagesResult.success) {
+          setUserMessages(messagesResult.messages.reverse());
+        } else {
+          setUserError(messagesResult.error);
+        }
+      } else {
+        setUserError(result.error);
+        // Still allow user to see the interface even if room creation fails
+        // They can retry or the room might be created when they send first message
+      }
+    } catch (err) {
+      setUserError('Failed to start conversation');
+    } finally {
+      setUserLoading(false);
+    }
+  };
+
+  const handleNewMessage = (message) => {
+    setMessages(prevMessages => [...prevMessages, message]);
+  };
+
+  const handleNewUserMessage = (message) => {
+    setUserMessages(prevMessages => [...prevMessages, message]);
+  };
+
+  const handleLogout = () => {
+    dispatch(logoutThunk());
+  };
+
+  const handleProfileChange = (field, value) => {
+    setProfileData(prev => ({
+      ...prev,
+      [field]: value
+    }));
+  };
+
+  const handleStatusChange = async (newStatus) => {
+    try {
+      const result = await setUserStatus(authToken, userId, {
+        status: newStatus,
+        message: profileData.statusText
+      });
+      
+      if (result.success) {
+        setProfileData(prev => ({
+          ...prev,
+          status: newStatus
+        }));
+        // Update Redux store
+        dispatch(updateUserStatus({
+          status: newStatus,
+          statusText: profileData.statusText
+        }));
+      }
+    } catch (err) {
+      console.error('Failed to update status:', err);
+    }
+  };
+
+  const handleSaveProfile = () => {
+    // Here you would typically save to backend
+    setIsEditing(false);
+    // For now, just close editing mode
+  };
+
+  const getStatusColor = (status) => {
+    switch (status) {
+      case 'online': return 'bg-green-500';
+      case 'away': return 'bg-yellow-500';
+      case 'busy': return 'bg-red-500';
+      case 'offline': return 'bg-gray-500';
+      default: return 'bg-gray-500';
+    }
+  };
+
+  const getStatusText = (status) => {
+    switch (status) {
+      case 'online': return 'Available';
+      case 'away': return 'Away';
+      case 'busy': return 'Do Not Disturb';
+      case 'offline': return 'Offline';
+      default: return 'Unknown';
+    }
+  };
+
+  if (loading) {
+    return (
+      <div className="min-h-screen bg-black flex items-center justify-center">
+        <div className="text-white text-xl">Loading chat...</div>
+      </div>
+    );
+  }
+
+  if (error && !selectedUser) {
+    return (
+      <div className="h-50 bg-black flex items-center justify-center">
+        <div className="text-white text-xl">Error: {error}</div>
+      </div>
+    );
+  }
+
+  return (
+    <div className="min-h-screen bg-black text-white flex">
+      {/* Left Sidebar */}
+      <div className="w-80 bg-gray-900 border-r border-gray-800 flex flex-col">
+        {/* Profile Button */}
+        <div className="p-4 border-b border-gray-800">
+          <button
+            onClick={() => setIsProfileOpen(true)}
+            className="w-full flex items-center space-x-3 p-3 rounded-lg bg-gray-800 hover:bg-gray-700 transition-colors"
+          >
+            <div className="relative">
+              {user?.avatarUrl ? (
+                <img
+                  src={user.avatarUrl}
+                  alt="Profile"
+                  className="w-10 h-10 rounded-full object-cover"
+                />
+              ) : (
+                <div className="w-10 h-10 rounded-full bg-gray-600 flex items-center justify-center">
+                  <UserIcon className="w-6 h-6 text-gray-300" />
+                </div>
+              )}
+              <div className={`absolute -bottom-1 -right-1 w-4 h-4 rounded-full border-2 border-gray-900 ${getStatusColor(profileData.status)}`}></div>
+            </div>
+            <div className="flex-1 text-left">
+              <div className="font-semibold text-white">{user?.name || user?.username}</div>
+              <div className="text-sm text-gray-400">{getStatusText(profileData.status)}</div>
+            </div>
+            <UserIcon className="w-5 h-5 text-gray-400" />
+          </button>
+        </div>
+
+        {/* Room List */}
+        <div className="flex-1 overflow-hidden">
+          <RoomList 
+            rooms={rooms} 
+            currentRoom={currentRoom} 
+            onRoomSelect={handleRoomSelect} 
+          />
+        </div>
+
+        {/* Users List */}
+        <UsersList 
+          onUserSelect={handleUserSelect}
+          currentUserId={userId}
+        />
+
+        {/* Logout Button */}
+        <div className="p-4 border-t border-gray-800">
+          <button
+            onClick={handleLogout}
+            className="w-full py-2 px-4 bg-red-600 hover:bg-red-700 rounded-lg transition-colors"
+          >
+            Logout
+          </button>
+        </div>
+      </div>
+
+      {/* Main Chat Area */}
+      <div className="flex-1 flex flex-col">
+        {currentRoom ? (
+          <>
+            <div className="bg-gray-900 border-b border-gray-800 p-4">
+              <h3 className="text-xl font-semibold">#{currentRoom.name}</h3>
+              <p className="text-gray-400">{currentRoom.topic || 'No topic set'}</p>
+            </div>
+            
+            <div className="flex-1 overflow-hidden">
+              <MessageList 
+                messages={messages} 
+                currentUserId={userId}
+              />
+            </div>
+            
+            <div className="border-t border-gray-800">
+              <MessageInput 
+                roomId={currentRoom._id}
+                onNewMessage={handleNewMessage}
+              />
+            </div>
+          </>
+        ) : selectedUser ? (
+          <>
+            <div className="bg-gray-900 border-b border-gray-800 p-4">
+              <div className="flex items-center space-x-3">
+                <div className="relative">
+                  {selectedUser.avatarETag ? (
+                    <img
+                      src={`${import.meta.env.VITE_ROCKETCHAT_URL}/avatar/${selectedUser.username}?etag=${selectedUser.avatarETag}`}
+                      alt={selectedUser.name}
+                      className="w-10 h-10 rounded-full object-cover"
+                    />
+                  ) : (
+                    <div className="w-10 h-10 rounded-full bg-gray-600 flex items-center justify-center">
+                      <span className="text-gray-300 text-sm font-semibold">
+                        {selectedUser.name ? selectedUser.name.charAt(0).toUpperCase() : selectedUser.username.charAt(0).toUpperCase()}
+                      </span>
+                    </div>
+                  )}
+                  <div className={`absolute -bottom-1 -right-1 w-4 h-4 rounded-full border-2 border-gray-900 ${getStatusColor(selectedUser.status)}`}></div>
+                </div>
+                <div>
+                  <h3 className="text-xl font-semibold">{selectedUser.name || selectedUser.username}</h3>
+                  <p className="text-gray-400">{getStatusText(selectedUser.status)}</p>
+                </div>
+              </div>
+            </div>
+            
+            <div className="flex-1 overflow-hidden">
+              {userLoading ? (
+                <div className="flex items-center justify-center h-full">
+                  <div className="text-center">
+                    <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-white mx-auto mb-4"></div>
+                    <p>Loading conversation...</p>
+                  </div>
+                </div>
+              ) : (
+                <div className="h-full flex flex-col">
+                  {userError && (
+                    <div className="bg-red-900/20 border border-red-500/30 rounded-lg p-3 m-4">
+                      <div className="flex items-center justify-between">
+                        <div className="flex items-center space-x-2">
+                          <svg className="w-5 h-5 text-red-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 8v4m0 4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
+                          </svg>
+                          <span className="text-red-400 text-sm">{userError}</span>
+                        </div>
+                        <button 
+                          onClick={() => handleUserSelect(selectedUser)}
+                          className="text-red-400 hover:text-red-300 text-sm underline"
+                        >
+                          Retry
+                        </button>
+                      </div>
+                    </div>
+                  )}
+                  <div className="flex-1 overflow-hidden">
+                    {userMessages.length === 0 && !userError ? (
+                      <div className="flex items-center justify-center h-full">
+                        <div className="text-center">
+                          <div className="w-16 h-16 bg-gray-800 rounded-full flex items-center justify-center mx-auto mb-4">
+                            <svg className="w-8 h-8 text-gray-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M8 12h.01M12 12h.01M16 12h.01M21 12c0 4.418-4.03 8-9 8a9.863 9.863 0 01-4.255-.949L3 20l1.395-3.72C3.512 15.042 3 13.574 3 12c0-4.418 4.03-8 9-8s9 3.582 9 8z" />
+                            </svg>
+                          </div>
+                          <h3 className="text-lg font-semibold mb-2">No messages yet</h3>
+                          <p className="text-gray-400">Start the conversation by sending a message below</p>
+                        </div>
+                      </div>
+                    ) : (
+                      <MessageList 
+                        messages={userMessages} 
+                        currentUserId={userId}
+                      />
+                    )}
+                  </div>
+                </div>
+              )}
+            </div>
+            
+            {dmRoomId && (
+              <div className="border-t border-gray-800">
+                <MessageInput 
+                  roomId={dmRoomId}
+                  onNewMessage={handleNewUserMessage}
+                />
+              </div>
+            )}
+          </>
+        ) : (
+          <div className="flex-1 flex items-center justify-center">
+            <div className="text-center">
+              <h3 className="text-xl font-semibold mb-2">Select a room or user to start chatting</h3>
+              <p className="text-gray-400">Choose a room from the sidebar or select a user to view messages</p>
+            </div>
+          </div>
+        )}
+      </div>
+
+      {/* Right Panel - Tasks Placeholder */}
+      <div className="w-80 bg-gray-900 border-l border-gray-800 flex flex-col">
+        <div className="p-4 border-b border-gray-800">
+          <h3 className="text-lg font-semibold">Tasks</h3>
+        </div>
+        <div className="flex-1 p-4">
+          <p className="text-gray-400">Tasks panel placeholder</p>
+        </div>
+      </div>
+
+      {/* Profile Slide-out Panel */}
+      {isProfileOpen && (
+        <div className="fixed inset-0 z-50">
+          {/* Backdrop */}
+          <div 
+            className="absolute inset-0 bg-black bg-opacity-50"
+            onClick={() => setIsProfileOpen(false)}
+          ></div>
+          
+          {/* Panel */}
+          <div className="absolute left-0 top-0 h-full w-full max-w-md sm:max-w-lg md:max-w-xl lg:max-w-2xl bg-gray-900 border-r border-gray-800 shadow-2xl transform transition-transform duration-300 ease-in-out">
+            <div className="h-full flex flex-col">
+              {/* Header */}
+              <div className="p-6 border-b border-gray-800 flex items-center justify-between">
+                <h2 className="text-2xl font-bold">Profile</h2>
+                <button
+                  onClick={() => setIsProfileOpen(false)}
+                  className="p-2 hover:bg-gray-800 rounded-lg transition-colors"
+                >
+                  <CloseIcon className="w-6 h-6" />
+                </button>
+              </div>
+
+              {/* Content */}
+              <div className="flex-1 overflow-y-auto p-6 space-y-8">
+                {/* Personal Information Section */}
+                <div>
+                  <h3 className="text-lg font-semibold mb-4 flex items-center justify-between">
+                    Personal Information
+                    <button
+                      onClick={() => setIsEditing(!isEditing)}
+                      className="p-2 hover:bg-gray-800 rounded-lg transition-colors"
+                    >
+                      <EditIcon className="w-5 h-5" />
+                    </button>
+                  </h3>
+                  
+                  <div className="space-y-4">
+                    {/* Avatar */}
+                    <div className="flex items-center space-x-4">
+                      <div className="relative">
+                        {user?.avatarUrl ? (
+                          <img
+                            src={user.avatarUrl}
+                            alt="Profile"
+                            className="w-20 h-20 rounded-full object-cover"
+                          />
+                        ) : (
+                          <div className="w-20 h-20 rounded-full bg-gray-600 flex items-center justify-center">
+                            <UserIcon className="w-10 h-10 text-gray-300" />
+                          </div>
+                        )}
+                        <div className={`absolute -bottom-1 -right-1 w-6 h-6 rounded-full border-4 border-gray-900 ${getStatusColor(profileData.status)}`}></div>
+                      </div>
+                      <div>
+                        <div className="text-sm text-gray-400">Profile Picture</div>
+                        {isEditing && (
+                          <button className="text-sm text-blue-400 hover:text-blue-300">
+                            Change Picture
+                          </button>
+                        )}
+                      </div>
+                    </div>
+
+                    {/* Name */}
+                    <div>
+                      <label className="block text-sm font-medium text-gray-400 mb-2">Name</label>
+                      {isEditing ? (
+                        <input
+                          type="text"
+                          value={profileData.name}
+                          onChange={(e) => handleProfileChange('name', e.target.value)}
+                          className="w-full p-3 bg-gray-800 border border-gray-700 rounded-lg focus:border-white focus:outline-none text-white"
+                        />
+                      ) : (
+                        <div className="p-3 bg-gray-800 rounded-lg">{profileData.name || 'Not set'}</div>
+                      )}
+                    </div>
+
+                    {/* Username */}
+                    <div>
+                      <label className="block text-sm font-medium text-gray-400 mb-2">Username</label>
+                      <div className="p-3 bg-gray-800 rounded-lg">{profileData.username || 'Not set'}</div>
+                    </div>
+
+                    {/* Email */}
+                    <div>
+                      <label className="block text-sm font-medium text-gray-400 mb-2">Email</label>
+                      <div className="p-3 bg-gray-800 rounded-lg">
+                        {user?.emails?.[0]?.address || 'Not set'}
+                        {user?.emails?.[0]?.verified ? (
+                          <span className="ml-2 text-green-400 text-sm">✓ Verified</span>
+                        ) : (
+                          <span className="ml-2 text-yellow-400 text-sm">⚠ Unverified</span>
+                        )}
+                      </div>
+                    </div>
+
+                    {/* Bio */}
+                    <div>
+                      <label className="block text-sm font-medium text-gray-400 mb-2">Bio</label>
+                      {isEditing ? (
+                        <textarea
+                          value={profileData.bio}
+                          onChange={(e) => handleProfileChange('bio', e.target.value)}
+                          rows={3}
+                          className="w-full p-3 bg-gray-800 border border-gray-700 rounded-lg focus:border-white focus:outline-none text-white resize-none"
+                        />
+                      ) : (
+                        <div className="p-3 bg-gray-800 rounded-lg min-h-[60px]">
+                          {profileData.bio || 'No bio set'}
+                        </div>
+                      )}
+                    </div>
+
+                    {/* Nickname */}
+                    <div>
+                      <label className="block text-sm font-medium text-gray-400 mb-2">Nickname</label>
+                      {isEditing ? (
+                        <input
+                          type="text"
+                          value={profileData.nickname}
+                          onChange={(e) => handleProfileChange('nickname', e.target.value)}
+                          className="w-full p-3 bg-gray-800 border border-gray-700 rounded-lg focus:border-white focus:outline-none text-white"
+                        />
+                      ) : (
+                        <div className="p-3 bg-gray-800 rounded-lg">{profileData.nickname || 'Not set'}</div>
+                      )}
+                    </div>
+                  </div>
+                </div>
+
+                {/* Status & Presence Section */}
+                <div>
+                  <h3 className="text-lg font-semibold mb-4">Status & Presence</h3>
+                  
+                  <div className="space-y-4">
+                    {/* Current Status */}
+                    <div>
+                      <label className="block text-sm font-medium text-gray-400 mb-2">Current Status</label>
+                      <div className="flex space-x-2">
+                        {['online', 'away', 'busy', 'offline'].map((status) => (
+                          <button
+                            key={status}
+                            onClick={() => handleStatusChange(status)}
+                            className={`px-4 py-2 rounded-lg text-sm font-medium transition-colors ${
+                              profileData.status === status
+                                ? 'bg-white text-black'
+                                : 'bg-gray-800 text-gray-300 hover:bg-gray-700'
+                            }`}
+                          >
+                            {getStatusText(status)}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+
+                    {/* Status Message */}
+                    <div>
+                      <label className="block text-sm font-medium text-gray-400 mb-2">Status Message</label>
+                      {isEditing ? (
+                        <input
+                          type="text"
+                          value={profileData.statusText}
+                          onChange={(e) => handleProfileChange('statusText', e.target.value)}
+                          placeholder="What's on your mind?"
+                          className="w-full p-3 bg-gray-800 border border-gray-700 rounded-lg focus:border-white focus:outline-none text-white"
+                        />
+                      ) : (
+                        <div className="p-3 bg-gray-800 rounded-lg">
+                          {profileData.statusText || 'No status message'}
+                        </div>
+                      )}
+                    </div>
+                  </div>
+                </div>
+
+                {/* Settings & Preferences Section */}
+                <div>
+                  <h3 className="text-lg font-semibold mb-4">Settings & Preferences</h3>
+                  
+                  <div className="space-y-4">
+                    {/* Notification Settings */}
+                    <div>
+                      <label className="block text-sm font-medium text-gray-400 mb-2">Desktop Notifications</label>
+                      <div className="p-3 bg-gray-800 rounded-lg">
+                        {user?.settings?.preferences?.desktopNotifications || 'Not set'}
+                      </div>
+                    </div>
+
+                    <div>
+                      <label className="block text-sm font-medium text-gray-400 mb-2">Push Notifications</label>
+                      <div className="p-3 bg-gray-800 rounded-lg">
+                        {user?.settings?.preferences?.pushNotifications || 'Not set'}
+                      </div>
+                    </div>
+
+                    <div>
+                      <label className="block text-sm font-medium text-gray-400 mb-2">Email Notifications</label>
+                      <div className="p-3 bg-gray-800 rounded-lg">
+                        {user?.settings?.preferences?.emailNotificationMode || 'Not set'}
+                      </div>
+                    </div>
+                  </div>
+                </div>
+
+                {/* Account Information Section */}
+                <div>
+                  <h3 className="text-lg font-semibold mb-4">Account Information</h3>
+                  
+                  <div className="space-y-4">
+                    <div>
+                      <label className="block text-sm font-medium text-gray-400 mb-2">User ID</label>
+                      <div className="p-3 bg-gray-800 rounded-lg font-mono text-sm">
+                        {user?._id || 'Not available'}
+                      </div>
+                    </div>
+
+                    <div>
+                      <label className="block text-sm font-medium text-gray-400 mb-2">Roles</label>
+                      <div className="p-3 bg-gray-800 rounded-lg">
+                        {user?.roles?.join(', ') || 'No roles'}
+                      </div>
+                    </div>
+
+                    <div>
+                      <label className="block text-sm font-medium text-gray-400 mb-2">Account Status</label>
+                      <div className="p-3 bg-gray-800 rounded-lg">
+                        <span className={`px-2 py-1 rounded text-sm ${
+                          user?.active ? 'bg-green-600 text-white' : 'bg-red-600 text-white'
+                        }`}>
+                          {user?.active ? 'Active' : 'Inactive'}
+                        </span>
+                      </div>
+                    </div>
+
+                    <div>
+                      <label className="block text-sm font-medium text-gray-400 mb-2">Last Updated</label>
+                      <div className="p-3 bg-gray-800 rounded-lg">
+                        {user?._updatedAt ? new Date(user._updatedAt).toLocaleString() : 'Not available'}
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              {/* Footer */}
+              {isEditing && (
+                <div className="p-6 border-t border-gray-800 flex space-x-4">
+                  <button
+                    onClick={handleSaveProfile}
+                    className="flex-1 py-3 bg-white text-black font-semibold rounded-lg hover:bg-gray-100 transition-colors"
+                  >
+                    Save Changes
+                  </button>
+                  <button
+                    onClick={() => setIsEditing(false)}
+                    className="flex-1 py-3 bg-gray-800 text-white font-semibold rounded-lg hover:bg-gray-700 transition-colors"
+                  >
+                    Cancel
+                  </button>
+                </div>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+};
+
+export default HomePage;

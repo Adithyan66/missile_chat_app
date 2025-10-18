@@ -1,13 +1,17 @@
 import React, { useState, useEffect } from 'react';
-import { useAuth } from '../contexts/AuthContext';
+import { useSelector, useDispatch } from 'react-redux';
+import { selectAuthToken, selectUserId, selectUser, logoutThunk } from '../store/authSlice';
 import { getRooms, getMessages } from '../services/rocketchat';
 import RoomList from './RoomList';
 import MessageList from './MessageList';
 import MessageInput from './MessageInput';
 import './ChatLayout.css';
 
-const ChatLayout = () => {
-  const { authToken, userId, user, logout } = useAuth();
+const UserChat = () => {
+  const dispatch = useDispatch();
+  const authToken = useSelector(selectAuthToken);
+  const userId = useSelector(selectUserId);
+  const user = useSelector(selectUser);
   const [rooms, setRooms] = useState([]);
   const [currentRoom, setCurrentRoom] = useState(null);
   const [messages, setMessages] = useState([]);
@@ -96,7 +100,7 @@ const ChatLayout = () => {
   };
 
   const handleLogout = () => {
-    logout();
+    dispatch(logoutThunk());
   };
 
   if (loading) {
@@ -175,5 +179,5 @@ const ChatLayout = () => {
   );
 };
 
-export default ChatLayout;
+export default UserChat;
 
