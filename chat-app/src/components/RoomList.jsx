@@ -19,7 +19,7 @@ const RoomList = ({ rooms, currentRoom, onRoomSelect, onPinnedClick, showPinnedV
             onClick={handleToggle}
           >
         <div className="flex items-center gap-2">
-          <h3 className="m-0 text-sm font-semibold text-gray-400 uppercase tracking-wide">Rooms</h3>
+          <h3 className="m-0 text-sm font-semibold text-gray-400 uppercase tracking-wide">Direct Messages</h3>
           <span className="bg-gray-700 text-gray-400 px-2 py-1 rounded-full text-xs font-medium">{rooms.length}</span>
         </div>
         <div className={`transition-transform duration-200 text-gray-400 ${isExpanded ? 'rotate-180' : ''}`}>
@@ -33,7 +33,7 @@ const RoomList = ({ rooms, currentRoom, onRoomSelect, onPinnedClick, showPinnedV
         <div className="max-h-72 overflow-y-auto">
           {rooms.length === 0 ? (
             <div className="p-4 text-center text-gray-400 text-sm">
-              <p>No rooms available</p>
+              <p>No direct messages available</p>
             </div>
           ) : (
             rooms.map((room) => (
@@ -45,7 +45,7 @@ const RoomList = ({ rooms, currentRoom, onRoomSelect, onPinnedClick, showPinnedV
                 onClick={() => onRoomSelect(room)}
               >
                 <div className="w-6 h-6 rounded-md bg-indigo-500 text-white flex items-center justify-center font-semibold text-xs flex-shrink-0">
-                  {room.t === 'c' ? '#' : room.t === 'd' ? '@' : '🔒'}
+                  {room.t === 'c' ? '#' : '@'}
                 </div>
                 <div className="flex-1 min-w-0">
                   <div className="text-sm font-medium text-gray-100 whitespace-nowrap overflow-hidden text-ellipsis">

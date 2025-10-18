@@ -5,14 +5,13 @@ import { setCurrentRoomId, setPinnedCount, setShowPinnedView } from '../store/pi
 import { getRooms, getMessages, getDMMessages, setUserStatus, createDirectMessage } from '../services/rocketchat';
 import { getPinnedMessagesCount } from '../services/pinnedMessages';
 import websocketService from '../services/websocket';
-import RoomList from '../components/RoomList';
 import ChannelsList from '../components/ChannelsList';
 import UsersList from '../components/UsersList';
 import MessageList from '../components/MessageList';
 import MessageInput from '../components/MessageInput';
 import PinnedMessagesView from '../components/PinnedMessagesView';
 import DNDToggle from '../components/DNDToggle';
-// import PresenceTest from '../components/PresenceTest';
+import PinnedMessages from '../components/PinnedMessages';
 
 // Icons
 const UserIcon = ({ className }) => (
@@ -38,27 +37,27 @@ const HomePage = () => {
   const authToken = useSelector(selectAuthToken);
   const userId = useSelector(selectUserId);
   const user = useSelector(selectUser);
-  
+
   // Chat state
   const [rooms, setRooms] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
-  
+
   // Center section state - single source of truth
   const [centerSection, setCenterSection] = useState({
     type: 'none', // 'none', 'room', 'channel', 'user', 'pinned'
     data: null,   // room/channel/user object or null
     messages: []  // messages for current section
   });
-  
+
   // User chat state
   const [userLoading, setUserLoading] = useState(false);
   const [userError, setUserError] = useState('');
   const [dmRoomId, setDmRoomId] = useState(null);
-  
+
   // Track recently sent messages to prevent duplicates
   const [recentlySentMessages, setRecentlySentMessages] = useState(new Set());
-  
+
   // Profile panel state
   const [isProfileOpen, setIsProfileOpen] = useState(false);
   const [isEditing, setIsEditing] = useState(false);
@@ -90,7 +89,7 @@ const HomePage = () => {
     if (authToken && userId) {
       websocketService.connect();
     }
-    
+
     return () => {
       websocketService.disconnect();
     };
@@ -100,7 +99,7 @@ const HomePage = () => {
   useEffect(() => {
     const loadRooms = async () => {
       if (!authToken || !userId) return;
-      
+
       try {
         const result = await getRooms(authToken, userId);
         if (result.success) {
@@ -133,7 +132,7 @@ const HomePage = () => {
   useEffect(() => {
     const loadPinnedCount = async () => {
       if (!centerSection.data || !authToken || !userId || centerSection.type === 'pinned') return;
-      
+
       try {
         const result = await getPinnedMessagesCount(centerSection.data._id, authToken, userId);
         if (result.success) {
@@ -158,12 +157,12 @@ const HomePage = () => {
         const result = await getMessages(roomId, authToken, userId);
         if (result.success) {
           const serverMessages = result.messages.reverse();
-          
+
           setCenterSection(prev => {
             // Merge server messages with existing messages intelligently
             const existingMessageIds = new Set(prev.messages.map(msg => msg._id));
             const existingMessageContent = new Set(prev.messages.map(msg => `${msg.msg}-${msg.ts}`));
-            
+
             const newMessagesFromServer = serverMessages.filter(msg => {
               // Check by ID first
               if (existingMessageIds.has(msg._id)) {
@@ -186,35 +185,35 @@ const HomePage = () => {
               }
               return true;
             });
-            
+
             // Only update if we have genuinely new messages from server
             if (newMessagesFromServer.length > 0) {
               console.log('New messages from server:', newMessagesFromServer.length);
-              
+
               // If we have fresh messages, remove any pending messages with similar content
               let messagesToAdd = newMessagesFromServer;
               if (newMessagesFromServer.some(msg => msg._isFresh)) {
                 const freshMessages = newMessagesFromServer.filter(msg => msg._isFresh);
                 const pendingMessages = prev.messages.filter(msg => !msg._isFresh);
-                
+
                 // Remove any pending messages that might be duplicates
                 const filteredPending = pendingMessages.filter(pendingMsg => {
-                  return !freshMessages.some(freshMsg => 
-                    freshMsg.msg === pendingMsg.msg && 
+                  return !freshMessages.some(freshMsg =>
+                    freshMsg.msg === pendingMsg.msg &&
                     Math.abs(new Date(freshMsg.ts) - new Date(pendingMsg.ts)) < 5000 // Within 5 seconds
                   );
                 });
-                
+
                 messagesToAdd = [...filteredPending, ...newMessagesFromServer];
                 console.log('Replaced pending messages with fresh ones');
               }
-              
+
               return {
                 ...prev,
                 messages: messagesToAdd
               };
             }
-            
+
             // If no new messages, keep existing state
             return prev;
           });
@@ -236,7 +235,7 @@ const HomePage = () => {
       messages: []
     });
     setUserError(''); // Clear user error
-    
+
     // Load messages for the room
     try {
       const result = await getMessages(room._id, authToken, userId);
@@ -259,7 +258,7 @@ const HomePage = () => {
       messages: []
     });
     setUserError(''); // Clear user error
-    
+
     // Load messages for the channel
     try {
       const result = await getMessages(channel._id, authToken, userId);
@@ -278,13 +277,13 @@ const HomePage = () => {
     setUserLoading(true);
     setUserError('');
     setError(''); // Clear main error when selecting user
-    
+
     setCenterSection({
       type: 'user',
       data: user,
       messages: []
     });
-    
+
     try {
       // Create or get direct message room
       const result = await createDirectMessage(user.username, authToken, userId);
@@ -305,7 +304,7 @@ const HomePage = () => {
         // Still allow user to see the interface even if room creation fails
         // They can retry or the room might be created when they send first message
       }
-      
+
       // Subscribe to this user's status updates
       websocketService.subscribeToUserStatuses([user._id], (updatedUser) => {
         setCenterSection(prev => ({
@@ -328,10 +327,10 @@ const HomePage = () => {
     console.log('handleNewMessage called with:', message);
     console.log('Message timestamp (ts):', message.ts);
     console.log('Message ID:', message._id);
-    
+
     // Track this message as recently sent
     setRecentlySentMessages(prev => new Set([...prev, message._id]));
-    
+
     // Remove from recently sent after 5 seconds
     setTimeout(() => {
       setRecentlySentMessages(prev => {
@@ -340,7 +339,7 @@ const HomePage = () => {
         return newSet;
       });
     }, 5000);
-    
+
     setCenterSection(prev => {
       console.log('Adding message to state. Current message count:', prev.messages.length);
       return {
@@ -353,16 +352,16 @@ const HomePage = () => {
   const handlePinnedClick = () => {
     console.log('handlePinnedClick called, showing pinned messages');
     console.log('Current center section data:', centerSection.data);
-    
+
     // Ensure we have a current room to show pinned messages for
     if (centerSection.data && centerSection.data._id) {
       console.log('Setting current room ID for pinned messages:', centerSection.data._id);
       dispatch(setCurrentRoomId(centerSection.data._id));
     }
-    
+
     // Set showPinnedView to true so PinnedMessagesView knows to load
     dispatch(setShowPinnedView(true));
-    
+
     setCenterSection({
       type: 'pinned',
       data: centerSection.data, // Keep the current room data
@@ -373,7 +372,7 @@ const HomePage = () => {
   const handleBackFromPinned = () => {
     // Reset showPinnedView state
     dispatch(setShowPinnedView(false));
-    
+
     setCenterSection({
       type: 'none',
       data: null,
@@ -385,8 +384,8 @@ const HomePage = () => {
     // Update the message in the current center section messages
     setCenterSection(prev => ({
       ...prev,
-      messages: prev.messages.map(msg => 
-        msg._id === messageId 
+      messages: prev.messages.map(msg =>
+        msg._id === messageId
           ? { ...msg, pinned: isPinned }
           : msg
       )
@@ -421,7 +420,7 @@ const HomePage = () => {
         status: newStatus,
         message: profileData.statusText
       });
-      
+
       if (result.success) {
         setProfileData(prev => ({
           ...prev,
@@ -511,9 +510,9 @@ const HomePage = () => {
               </div>
               <UserIcon className="w-5 h-5 text-gray-400" />
             </button>
-            
+
             {/* DND Toggle */}
-            <DNDToggle 
+            <DNDToggle
               variant="compact"
               onStatusChange={(status, statusText) => {
                 setProfileData(prev => ({
@@ -523,29 +522,23 @@ const HomePage = () => {
                 }));
               }}
             />
-            
+
             {/* Debug Button - Remove in production */}
-       
+
           </div>
         </div>
 
         {/* Channels List */}
-        <ChannelsList 
+        <ChannelsList
           onChannelSelect={handleChannelSelect}
           currentChannelId={centerSection.type === 'channel' ? centerSection.data?._id : null}
         />
 
-        {/* Room List */}
-        <RoomList 
-          rooms={rooms} 
-          currentRoom={centerSection.type === 'room' ? centerSection.data : null} 
-          onRoomSelect={handleRoomSelect}
-          onPinnedClick={handlePinnedClick}
-          showPinnedView={centerSection.type === 'pinned'}
-        />
+
+        <PinnedMessages onPinnedClick={handlePinnedClick} isSelected={centerSection.type === 'pinned'} />
 
         {/* Users List */}
-        <UsersList 
+        <UsersList
           onUserSelect={handleUserSelect}
           currentUserId={userId}
           selectedUser={centerSection.type === 'user' ? centerSection.data : null}
@@ -583,47 +576,25 @@ const HomePage = () => {
               </div>
             </div>
           </div>
-        ) : centerSection.type === 'room' ? (
-          <>
-            <div className="bg-gray-900 border-b border-gray-800 p-4">
-              <h3 className="text-xl font-semibold">#{centerSection.data?.name}</h3>
-              <p className="text-gray-400">{centerSection.data?.topic || 'No topic set'}</p>
-            </div>
-            
-            <div className="flex-1 overflow-hidden">
-              <MessageList 
-                messages={centerSection.messages} 
-                currentUserId={userId}
-                onPinToggle={handlePinToggle}
-                roomType={centerSection.type}
-              />
-            </div>
-            
-            <div className="border-t border-gray-800">
-              <MessageInput 
-                roomId={centerSection.data?._id}
-                onNewMessage={handleNewMessage}
-              />
-            </div>
-          </>
+
         ) : centerSection.type === 'channel' ? (
           <>
             <div className="bg-gray-900 border-b border-gray-800 p-4">
               <h3 className="text-xl font-semibold">#{centerSection.data?.name}</h3>
               <p className="text-gray-400">{centerSection.data?.topic || 'No topic set'}</p>
             </div>
-            
+
             <div className="flex-1 overflow-hidden">
-              <MessageList 
-                messages={centerSection.messages} 
+              <MessageList
+                messages={centerSection.messages}
                 currentUserId={userId}
                 onPinToggle={handlePinToggle}
                 roomType={centerSection.type}
               />
             </div>
-            
+
             <div className="border-t border-gray-800">
-              <MessageInput 
+              <MessageInput
                 roomId={centerSection.data?._id}
                 onNewMessage={handleNewMessage}
               />
@@ -660,7 +631,7 @@ const HomePage = () => {
                     </div>
                   </div>
                 </div>
-                
+
                 {/* Real-time status indicator */}
                 <div className="flex items-center space-x-2">
                   <div className={`w-2 h-2 rounded-full ${getStatusColor(centerSection.data?.status).replace('bg-', 'bg-')}`}></div>
@@ -668,7 +639,7 @@ const HomePage = () => {
                 </div>
               </div>
             </div>
-            
+
             <div className="flex-1 overflow-hidden">
               {userLoading ? (
                 <div className="flex items-center justify-center h-full">
@@ -688,7 +659,7 @@ const HomePage = () => {
                           </svg>
                           <span className="text-red-400 text-sm">{userError}</span>
                         </div>
-                        <button 
+                        <button
                           onClick={() => handleUserSelect(centerSection.data)}
                           className="text-red-400 hover:text-red-300 text-sm underline"
                         >
@@ -711,8 +682,8 @@ const HomePage = () => {
                         </div>
                       </div>
                     ) : (
-                      <MessageList 
-                        messages={centerSection.messages} 
+                      <MessageList
+                        messages={centerSection.messages}
                         currentUserId={userId}
                         onPinToggle={handlePinToggle}
                       />
@@ -721,10 +692,10 @@ const HomePage = () => {
                 </div>
               )}
             </div>
-            
+
             {dmRoomId && (
               <div className="border-t border-gray-800">
-                <MessageInput 
+                <MessageInput
                   roomId={dmRoomId}
                   onNewMessage={handleNewMessage}
                 />
@@ -755,11 +726,11 @@ const HomePage = () => {
       {isProfileOpen && (
         <div className="fixed inset-0 z-50">
           {/* Backdrop */}
-          <div 
+          <div
             className="absolute inset-0 bg-black bg-opacity-50"
             onClick={() => setIsProfileOpen(false)}
           ></div>
-          
+
           {/* Panel */}
           <div className="absolute left-0 top-0 h-full w-full max-w-md sm:max-w-lg md:max-w-xl lg:max-w-2xl bg-gray-900 border-r border-gray-800 shadow-2xl transform transition-transform duration-300 ease-in-out">
             <div className="h-full flex flex-col">
@@ -787,7 +758,7 @@ const HomePage = () => {
                       <EditIcon className="w-5 h-5" />
                     </button>
                   </h3>
-                  
+
                   <div className="space-y-4">
                     {/* Avatar */}
                     <div className="flex items-center space-x-4">
@@ -886,7 +857,7 @@ const HomePage = () => {
                 {/* Status & Presence Section */}
                 <div>
                   <h3 className="text-lg font-semibold mb-4">Status & Presence</h3>
-                  
+
                   <div className="space-y-4">
                     {/* Current Status */}
                     <div>
@@ -896,11 +867,10 @@ const HomePage = () => {
                           <button
                             key={status}
                             onClick={() => handleStatusChange(status)}
-                            className={`px-4 py-2 rounded-lg text-sm font-medium transition-colors ${
-                              profileData.status === status
+                            className={`px-4 py-2 rounded-lg text-sm font-medium transition-colors ${profileData.status === status
                                 ? 'bg-white text-black'
                                 : 'bg-gray-800 text-gray-300 hover:bg-gray-700'
-                            }`}
+                              }`}
                           >
                             {getStatusText(status)}
                           </button>
@@ -931,7 +901,7 @@ const HomePage = () => {
                 {/* Settings & Preferences Section */}
                 <div>
                   <h3 className="text-lg font-semibold mb-4">Settings & Preferences</h3>
-                  
+
                   <div className="space-y-4">
                     {/* Notification Settings */}
                     <div>
@@ -960,7 +930,7 @@ const HomePage = () => {
                 {/* Account Information Section */}
                 <div>
                   <h3 className="text-lg font-semibold mb-4">Account Information</h3>
-                  
+
                   <div className="space-y-4">
                     <div>
                       <label className="block text-sm font-medium text-gray-400 mb-2">User ID</label>
@@ -979,9 +949,8 @@ const HomePage = () => {
                     <div>
                       <label className="block text-sm font-medium text-gray-400 mb-2">Account Status</label>
                       <div className="p-3 bg-gray-800 rounded-lg">
-                        <span className={`px-2 py-1 rounded text-sm ${
-                          user?.active ? 'bg-green-600 text-white' : 'bg-red-600 text-white'
-                        }`}>
+                        <span className={`px-2 py-1 rounded text-sm ${user?.active ? 'bg-green-600 text-white' : 'bg-red-600 text-white'
+                          }`}>
                           {user?.active ? 'Active' : 'Inactive'}
                         </span>
                       </div>
