@@ -361,6 +361,35 @@ export const getRoomById = async (roomId, authToken, userId) => {
   }
 };
 
+// Register a new user
+export const registerUser = async (username, email, password, name) => {
+  try {
+    const response = await api.post('/users.register', {
+      username: username,
+      email: email,
+      pass: password,
+      name: name,
+    });
+    
+    if (response.data.success) {
+      return {
+        success: true,
+        user: response.data.user,
+      };
+    } else {
+      return {
+        success: false,
+        error: response.data.error || 'Registration failed',
+      };
+    }
+  } catch (error) {
+    return {
+      success: false,
+      error: error.response?.data?.error || 'Failed to register user',
+    };
+  }
+};
+
 // Logout
 export const logout = async (authToken, userId) => {
   try {
@@ -372,6 +401,117 @@ export const logout = async (authToken, userId) => {
     return {
       success: false,
       error: error.response?.data?.error || 'Logout failed',
+    };
+  }
+};
+
+// Google OAuth login - Simplified hybrid approach
+export const googleOAuthLogin = async (accessToken) => {
+  try {
+    console.log('🔑 Attempting Google OAuth login with access token...');
+    
+    // First, get user info from Google
+    const googleUserResponse = await axios.get(
+      'https://www.googleapis.com/oauth2/v3/userinfo',
+      {
+        headers: {
+          Authorization: `Bearer ${accessToken}`,
+        },
+      }
+    );
+    
+    const googleUser = googleUserResponse.data;
+    console.log('👤 Google user info:', googleUser);
+    console.log('📧 Email:', googleUser.email);
+    console.log('📛 Name:', googleUser.name);
+    
+    // Extract username from email (before @)
+    const username = googleUser.email.split('@')[0];
+    
+    console.log('🚀 Attempting to login to Rocket.Chat with email...');
+    
+    // Try to login with the email as username
+    // User might have already registered with this email
+    try {
+      const loginResponse = await api.post('/login', {
+        user: googleUser.email,
+        password: `google_${googleUser.sub}`, // Use Google ID as password
+      });
+      
+      if (loginResponse.data.status === 'success') {
+        console.log('✅ Logged in successfully with existing account!');
+        return {
+          success: true,
+          authToken: loginResponse.data.data.authToken,
+          userId: loginResponse.data.data.userId,
+          user: loginResponse.data.data.me,
+          roles: loginResponse.data.data.me.roles || [],
+          googleUser: googleUser,
+        };
+      }
+    } catch (loginError) {
+      console.log('⚠️ Login failed, user might not exist. Attempting auto-registration...');
+      
+      // Try to auto-register the user
+      const password = `google_${googleUser.sub}`;
+      
+      try {
+        console.log('📝 Registering new user...');
+        const registerResponse = await api.post('/users.register', {
+          username: username,
+          email: googleUser.email,
+          pass: password,
+          name: googleUser.name,
+        });
+        
+        if (registerResponse.data.success) {
+          console.log('✅ User registered successfully! Now logging in...');
+          
+          // Now login with the newly created account
+          const loginResponse = await api.post('/login', {
+            user: googleUser.email,
+            password: password,
+          });
+          
+          if (loginResponse.data.status === 'success') {
+            console.log('✅ Logged in successfully with new account!');
+            return {
+              success: true,
+              authToken: loginResponse.data.data.authToken,
+              userId: loginResponse.data.data.userId,
+              user: loginResponse.data.data.me,
+              roles: loginResponse.data.data.me.roles || [],
+              googleUser: googleUser,
+              isNewUser: true,
+            };
+          }
+        }
+      } catch (registerError) {
+        console.error('❌ Registration failed:', registerError.response?.data);
+        
+        // Check if user already exists but with different credentials
+        if (registerError.response?.data?.error?.includes('already in use')) {
+          return {
+            success: false,
+            error: `An account with email ${googleUser.email} already exists. Please login with your password or reset it.`,
+          };
+        }
+        
+        return {
+          success: false,
+          error: registerError.response?.data?.error || 'Failed to create account. Please try again.',
+        };
+      }
+    }
+  } catch (error) {
+    console.error('❌ Google OAuth error:', error);
+    console.error('❌ Error response:', error.response?.data);
+    
+    return {
+      success: false,
+      error: error.response?.data?.error || 
+             'Failed to get Google user info. Please try again.',
+      details: error.response?.data || error.message,
     };
   }
 };

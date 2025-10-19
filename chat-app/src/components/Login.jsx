@@ -3,6 +3,7 @@ import { useDispatch, useSelector } from 'react-redux';
 import { loginThunk } from '../store/authSlice';
 import { login as loginAPI } from '../services/rocketchat';
 import { useNavigate } from 'react-router-dom';
+import AuthOButton from './button/Auth0Button';
 // Using public asset - no import needed
 
 // Icons (you can replace these with actual icon components if you have them)
@@ -61,7 +62,7 @@ const Login = () => {
 
     try {
       const result = await loginAPI(formData.username, formData.password);
-      
+
       if (result.success) {
         dispatch(loginThunk({
           authToken: result.authToken,
@@ -80,15 +81,15 @@ const Login = () => {
     }
   };
 
- useEffect(() => {
+  useEffect(() => {
     if (isAuthenticated && user && roles) {
       const isAdmin = roles.includes('admin');
       const isManager = roles.includes('manager');
-      
+
       if (isAdmin || isManager) {
         navigate('/admin');
       } else {
-        navigate('/home'); 
+        navigate('/home');
       }
     }
   }, [isAuthenticated, user, roles, navigate]);
@@ -103,10 +104,10 @@ const Login = () => {
       <div className="w-full max-w-md">
         {/* Logo/Header */}
         <div className="text-center mb-12">
-            <div className="inline-flex items-center justify-center w-16 h-16 bg-white rounded-lg mb-6">
-              {/* <span className="text-2xl font-bold text-black">R</span> */}
-              <img src="/missile.jpg" alt="Missile Logo" className="w-12 h-12 object-contain" />
-            </div>
+          <div className="inline-flex items-center justify-center w-16 h-16 bg-white rounded-lg mb-6">
+            {/* <span className="text-2xl font-bold text-black">R</span> */}
+            <img src="/missile.jpg" alt="Missile Logo" className="w-12 h-12 object-contain" />
+          </div>
           <h1 className="text-4xl font-bold text-white mb-2">Welcome Back</h1>
           <p className="text-gray-400">Sign in to your Missile account</p>
         </div>
@@ -218,13 +219,14 @@ const Login = () => {
 
           {/* Social Login */}
           <div className="space-y-3">
-            <button
+            {/* <button
               type="button"
               disabled={loading}
               className="w-full border border-gray-700 rounded-lg py-3 text-white font-medium hover:bg-gray-950 transition disabled:opacity-50"
             >
               Continue with Google
-            </button>
+            </button> */}
+            <AuthOButton />
             <button
               type="button"
               disabled={loading}

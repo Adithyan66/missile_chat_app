@@ -225,6 +225,42 @@ export const logoutThunk = createAsyncThunk(
   }
 );
 
+export const googleOAuthLoginThunk = createAsyncThunk(
+  'auth/googleOAuthLogin',
+  async (accessToken, { rejectWithValue }) => {
+    try {
+      // Import the googleOAuthLogin function dynamically to avoid circular dependencies
+      const { googleOAuthLogin } = await import('../services/rocketchat');
+      
+      const result = await googleOAuthLogin(accessToken);
+      
+      if (result.success) {
+        const { authToken, userId, user, roles } = result;
+        
+        // Store in localStorage
+        localStorage.setItem('authToken', authToken);
+        localStorage.setItem('userId', userId);
+        localStorage.setItem('user', JSON.stringify(user));
+        localStorage.setItem('roles', JSON.stringify(roles));
+        
+        // Store user status if available
+        if (user.status) {
+          localStorage.setItem('userStatus', user.status);
+        }
+        if (user.statusText) {
+          localStorage.setItem('userStatusText', user.statusText);
+        }
+        
+        return { authToken, userId, user, roles };
+      } else {
+        return rejectWithValue(result.error || 'Google OAuth login failed');
+      }
+    } catch (error) {
+      return rejectWithValue(error.message || 'Google OAuth login failed');
+    }
+  }
+);
+
 // Auth slice
 const authSlice = createSlice({
   name: 'auth',
@@ -296,6 +332,23 @@ const authSlice = createSlice({
         state.authToken = null;
         state.userId = null;
         state.roles = [];
+        state.isAuthenticated = false;
+      })
+      // Google OAuth Login
+      .addCase(googleOAuthLoginThunk.pending, (state) => {
+        state.loading = true;
+      })
+      .addCase(googleOAuthLoginThunk.fulfilled, (state, action) => {
+        state.loading = false;
+        const { authToken, userId, user, roles } = action.payload;
+        state.authToken = authToken;
+        state.userId = userId;
+        state.user = user;
+        state.roles = roles || [];
+        state.isAuthenticated = true;
+      })
+      .addCase(googleOAuthLoginThunk.rejected, (state, action) => {
+        state.loading = false;
         state.isAuthenticated = false;
       });
   },

@@ -5,6 +5,7 @@ import Login from './components/Login';
 import HomePage from './pages/HomePage';
 import { Route, Routes } from 'react-router-dom';
 import UserProtected from './components/proctectedRoutes/UserProtected';
+import { GoogleOAuthProvider } from '@react-oauth/google';
 
 const AppContent = () => {
   const dispatch = useDispatch();
@@ -38,7 +39,12 @@ const AppContent = () => {
 };
 
 function App() {
-  return <AppContent />;
+  return (
+    <GoogleOAuthProvider clientId={import.meta.env.VITE_GOOGLE_CLIENT_ID}>
+      <AppContent />
+
+    </GoogleOAuthProvider>
+  )
 }
 
 export default App;
