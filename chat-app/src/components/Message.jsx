@@ -96,7 +96,7 @@ const Message = ({ message, isOwn, onPinToggle, roomType }) => {
       onMouseEnter={() => setIsHovered(true)}
       onMouseLeave={() => setIsHovered(false)}
     >
-      <div className={`max-w-[70%] px-4 py-3 rounded-2xl relative break-words ${
+      <div className={`max-w-[50%] px-4 py-3 rounded-2xl relative break-words ${
         message.pinned && isPinningAllowed()
           ? 'bg-yellow-50 border-2 border-yellow-300 text-gray-800 shadow-md' 
           : isOwn 

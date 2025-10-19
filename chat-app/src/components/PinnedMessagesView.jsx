@@ -344,7 +344,7 @@ const PinnedMessagesView = ({ onBack, onRoomSelect }) => {
             <p>Pin important messages to see them here</p>
           </div>
         ) : (
-          <div className="space-y-4">
+          <div className="flex flex-col gap-2">
             {currentMessages.map((message, index) => {
               const isOwn = message.u?._id === userId;
               const previousMessage = index > 0 ? currentMessages[index - 1] : null;
@@ -360,46 +360,45 @@ const PinnedMessagesView = ({ onBack, onRoomSelect }) => {
                     </div>
                   )}
                   
-                  <div className="relative">
-                    <div className="absolute -left-2 top-2 w-4 h-4 text-yellow-500 z-10">
-                      <svg fill="currentColor" viewBox="0 0 20 20">
-                        <path d="M10 2L3 7v11h4v-6h6v6h4V7l-7-5z" />
-                      </svg>
-                    </div>
-                    
-                    {/* Room Information */}
-                    <div 
-                      className="bg-gray-100 border border-gray-200 rounded-lg p-3 mb-2 cursor-pointer hover:bg-gray-200 transition-colors"
-                      onClick={() => handleRoomSelect(message.rid)}
-                    >
-                      <div className="flex items-center gap-2 mb-1">
-                        <div className="w-6 h-6 rounded-md bg-indigo-500 text-white flex items-center justify-center font-semibold text-xs flex-shrink-0">
+                  <div 
+                    className="relative bg-yellow-50 border-l-4 border-yellow-400 p-3 rounded-lg mb-2 cursor-pointer hover:bg-yellow-100 transition-colors"
+                    onClick={() => handleRoomSelect(message.rid)}
+                  >
+                    {/* Compact room info and pin details */}
+                    <div className="flex items-center justify-between mb-2">
+                      <div className="flex items-center gap-2">
+                        <div className="w-5 h-5 rounded bg-indigo-500 text-white flex items-center justify-center font-semibold text-xs">
                           {getRoomTypeIcon(message.roomInfo?.t || roomInfo[message.rid]?.t)}
                         </div>
-                        <div className="flex-1 min-w-0">
-                          <div className="text-sm font-medium text-gray-800 whitespace-nowrap overflow-hidden text-ellipsis">
-                            {message.roomInfo?.name || message.roomInfo?.fname || roomInfo[message.rid]?.name || roomInfo[message.rid]?.fname || 'Loading...'}
-                          </div>
-                          <div className="text-xs text-gray-500">
-                            {getRoomTypeName(message.roomInfo?.t || roomInfo[message.rid]?.t)}
-                          </div>
+                        <span className="text-sm font-medium text-gray-800">
+                          {message.roomInfo?.name || message.roomInfo?.fname || roomInfo[message.rid]?.name || roomInfo[message.rid]?.fname || 'Loading...'}
+                        </span>
+                      </div>
+                      <div className="flex items-center gap-2">
+                        <div className="w-4 h-4 text-yellow-600">
+                          <svg fill="currentColor" viewBox="0 0 20 20">
+                            <path d="M10 2L3 7v11h4v-6h6v6h4V7l-7-5z" />
+                          </svg>
                         </div>
-                        <div className="text-xs text-gray-400">
-                          Click to open
-                        </div>
+                        <span className="text-xs text-yellow-600">
+                          Pinned by {message.pinnedBy?.username || 'Unknown'} • {formatTime(message.pinnedAt)}
+                        </span>
                       </div>
                     </div>
                     
-                    {/* Pin Information */}
-                    <div className="bg-yellow-50 border-l-4 border-yellow-400 p-2 mb-2">
-                      <div className="text-xs text-yellow-600 font-medium">
-                        Pinned by {message.pinnedBy?.username || 'Unknown'} • {formatTime(message.pinnedAt)}
+                    {/* Message content directly */}
+                    <div className="pl-2">
+                      <div className="flex items-center gap-2 mb-1">
+                        <span className="font-semibold text-sm text-indigo-600">
+                          {message.u?.name || message.u?.username || (isOwn ? 'You' : 'User')}
+                        </span>
+                        <span className="text-xs text-gray-500">
+                          {formatTime(message.ts)}
+                        </span>
                       </div>
-                    </div>
-                    
-                    {/* Message */}
-                    <div onClick={() => handleRoomSelect(message.rid)} className="cursor-pointer">
-                      <Message message={message} isOwn={isOwn} roomType="room" />
+                      <div className="text-sm text-gray-800 whitespace-pre-wrap">
+                        {message.msg}
+                      </div>
                     </div>
                   </div>
                 </div>
