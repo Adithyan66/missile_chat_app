@@ -33,14 +33,14 @@ const PinnedMessages = ({ onPinnedClick, isSelected }) => {
   };
 
   return (
-    <div className="border-b border-gray-700">
+    <div className="border-b border-gray-700 ">
       <div 
         className={`flex items-center justify-between p-3 cursor-pointer transition-colors ${
           isSelected ? 'bg-gray-600' : 'hover:bg-gray-700'
         }`}
         onClick={handlePinnedClick}
       >
-        <div className="flex items-center gap-2">
+        <div className="flex items-center gap-2 h-10">
           <div className="w-5 h-5 text-yellow-400">
             <svg fill="currentColor" viewBox="0 0 20 20">
               <path d="M10 2L3 7v11h4v-6h6v6h4V7l-7-5z" />
